@@ -17,13 +17,13 @@ from app.clinical_engine import (
     parse_prescription_and_labs,
     synthesize_tts_base64,
 )
-from app.ocr_ner import extract_pharma_entities, run_ocr
+from app.ocr_ner import extract_pharma_entities, reload_ner_model, run_ocr
 from app.preprocessor import preprocess_strip_image
 
 app = FastAPI(
     title="ArogyaMesh Clinical Vision & Intelligence Engine",
-    version="1.0.0",
-    description="OpenCV glare removal, PP-OCRv4 + Custom spaCy Pharma NER, Generic Price Optimizer, DDI Guard & Vernacular TTS",
+    version="2.0.0",
+    description="OpenCV glare removal, PP-OCRv4 + Custom spaCy Pharma NER, 250k+ Generic Price Optimizer, 2000+ DDI Guard & Vernacular TTS",
 )
 
 app.add_middleware(
@@ -200,3 +200,27 @@ def search_medicines(q: str = ""):
 def api_tts(req: TTSRequest):
     audio = synthesize_tts_base64(req.text, req.lang)
     return {"audio_data_uri": audio}
+
+
+@app.get("/api/v1/models/stats")
+def model_stats():
+    conn = get_db()
+    cur = conn.cursor()
+    meds = cur.execute("SELECT COUNT(*) FROM medicines").fetchone()[0]
+    ja = cur.execute("SELECT COUNT(*) FROM medicines WHERE is_jan_aushadhi = 1").fetchone()[0]
+    salts = cur.execute("SELECT COUNT(*) FROM salts").fetchone()[0]
+    ddi = cur.execute("SELECT COUNT(*) FROM ddi_rules").fetchone()[0]
+    conn.close()
+    return {
+        "total_medicines": meds,
+        "jan_aushadhi_generics": ja,
+        "canonical_salts": salts,
+        "ddi_pairs": ddi,
+    }
+
+
+@app.post("/api/v1/models/reload")
+def hot_reload_models():
+    ner_status = reload_ner_model()
+    stats = model_stats()
+    return {"status": "reloaded", "ner": ner_status, "db_stats": stats}

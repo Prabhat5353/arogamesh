@@ -79,7 +79,8 @@ export function verifyBreakGlassToken(token) {
 export function createAuditEntry(ledger, { patientId, doctorId, doctorName, gps, action, alertDispatched }) {
   const prevHash = ledger.length > 0 ? ledger[ledger.length - 1].entryHash : "GENESIS_0000000000000000";
   const timestamp = new Date().toISOString();
-  const body = JSON.stringify({ prevHash, timestamp, patientId, doctorId, gps, action });
+  const resolvedGps = gps || { lat: 28.6139, lon: 77.209 };
+  const body = JSON.stringify({ prevHash, timestamp, patientId, doctorId, gps: resolvedGps, action });
   const entryHash = crypto.createHash("sha256").update(body).digest("hex");
 
   const entry = {
@@ -88,7 +89,7 @@ export function createAuditEntry(ledger, { patientId, doctorId, doctorName, gps,
     patientId,
     doctorId,
     doctorName: doctorName || "ER Attending Physician",
-    gps: gps || { lat: 28.6139, lon: 77.209 },
+    gps: resolvedGps,
     action,
     alertDispatched: Boolean(alertDispatched),
     prevHash,

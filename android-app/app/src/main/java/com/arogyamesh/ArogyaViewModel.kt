@@ -7,14 +7,20 @@ import androidx.room.Room
 import com.arogyamesh.data.ArogyaDatabase
 import com.arogyamesh.data.GenericSaltEntity
 import com.arogyamesh.data.TriageDeltaEntity
+import com.arogyamesh.data.UserSessionEntity
 import com.arogyamesh.p2p.NearbyP2PSyncManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 
 class ArogyaViewModel(app: Application) : AndroidViewModel(app) {
-    private val db = Room.databaseBuilder(app, ArogyaDatabase::class.java, "arogyamesh.db").build()
+    private val db = Room.databaseBuilder(app, ArogyaDatabase::class.java, "arogyamesh.db")
+        .fallbackToDestructiveMigration()
+        .build()
     private val dao = db.arogyaDao()
+
+    private val _session = MutableStateFlow<UserSessionEntity?>(null)
+    val session: StateFlow<UserSessionEntity?> = _session
 
     val p2pManager = NearbyP2PSyncManager(app) { incomingDelta ->
         viewModelScope.launch {
@@ -36,6 +42,7 @@ class ArogyaViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         viewModelScope.launch {
+            _session.value = dao.getActiveSession()
             dao.insertSalts(
                 listOf(
                     GenericSaltEntity(
@@ -59,6 +66,31 @@ class ArogyaViewModel(app: Application) : AndroidViewModel(app) {
                 )
             )
             _salts.value = dao.searchSalts("")
+        }
+    }
+
+    fun signIn(role: String, name: String, email: String, bloodGroup: String) {
+        viewModelScope.launch {
+            val s = UserSessionEntity(
+                userId = "PAT-ABHA-1001",
+                role = role,
+                name = name,
+                email = email,
+                bloodGroup = bloodGroup,
+                qrToken = "BG-QR-1001-SECURE",
+                offlinePinHash = "local-pin",
+                accessToken = "jwt-offline-cached",
+                refreshToken = "refresh-offline-cached"
+            )
+            dao.saveSession(s)
+            _session.value = s
+        }
+    }
+
+    fun signOut() {
+        viewModelScope.launch {
+            dao.clearSession()
+            _session.value = null
         }
     }
 }

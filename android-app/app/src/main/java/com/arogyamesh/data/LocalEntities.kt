@@ -2,6 +2,19 @@ package com.arogyamesh.data
 
 import androidx.room.*
 
+@Entity(tableName = "user_session")
+data class UserSessionEntity(
+    @PrimaryKey val userId: String,
+    val role: String, // PATIENT, DOCTOR, ASHA
+    val name: String,
+    val email: String,
+    val bloodGroup: String,
+    val qrToken: String,
+    val offlinePinHash: String,
+    val accessToken: String,
+    val refreshToken: String
+)
+
 @Entity(tableName = "generic_salts")
 data class GenericSaltEntity(
     @PrimaryKey val saltHash: String,
@@ -26,6 +39,15 @@ data class TriageDeltaEntity(
 
 @Dao
 interface ArogyaDao {
+    @Query("SELECT * FROM user_session LIMIT 1")
+    suspend fun getActiveSession(): UserSessionEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun saveSession(session: UserSessionEntity)
+
+    @Query("DELETE FROM user_session")
+    suspend fun clearSession()
+
     @Query("SELECT * FROM generic_salts WHERE canonicalName LIKE '%' || :query || '%' LIMIT 20")
     suspend fun searchSalts(query: String): List<GenericSaltEntity>
 
@@ -43,8 +65,8 @@ interface ArogyaDao {
 }
 
 @Database(
-    entities = [GenericSaltEntity::class, TriageDeltaEntity::class],
-    version = 1,
+    entities = [UserSessionEntity::class, GenericSaltEntity::class, TriageDeltaEntity::class],
+    version = 2,
     exportSchema = false
 )
 abstract class ArogyaDatabase : RoomDatabase() {

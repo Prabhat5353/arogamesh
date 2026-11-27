@@ -16,6 +16,7 @@ NER_PATH = MODELS_DIR / "ner_model_best"
 
 _ocr_engine: RapidOCR | None = None
 _nlp_ner: spacy.language.Language | None = None
+_ner_mtime: float = 0.0
 
 
 def get_ocr_engine() -> RapidOCR:
@@ -25,13 +26,25 @@ def get_ocr_engine() -> RapidOCR:
     return _ocr_engine
 
 
+def reload_ner_model() -> str:
+    """Force reload custom spaCy NER model from disk (used after dropping Colab artifacts)."""
+    global _nlp_ner, _ner_mtime
+    if NER_PATH.exists():
+        _nlp_ner = spacy.load(NER_PATH)
+        _ner_mtime = NER_PATH.stat().st_mtime
+        return f"Reloaded custom spaCy NER from {NER_PATH}"
+    _nlp_ner = spacy.blank("en")
+    return "Initialized blank spaCy model (ner_model_best not found)"
+
+
 def get_ner_model() -> spacy.language.Language:
-    global _nlp_ner
-    if _nlp_ner is None:
-        if NER_PATH.exists():
-            _nlp_ner = spacy.load(NER_PATH)
-        else:
-            _nlp_ner = spacy.blank("en")
+    global _nlp_ner, _ner_mtime
+    if NER_PATH.exists():
+        cur_mtime = NER_PATH.stat().st_mtime
+        if _nlp_ner is None or cur_mtime != _ner_mtime:
+            reload_ner_model()
+    elif _nlp_ner is None:
+        _nlp_ner = spacy.blank("en")
     return _nlp_ner
 
 

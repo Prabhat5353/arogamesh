@@ -4,12 +4,15 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.arogyamesh.ui.AuthScreen
 import com.arogyamesh.ui.EmergencyLockCard
 import com.arogyamesh.ui.ScannerScreen
 
@@ -32,14 +35,25 @@ class MainActivity : ComponentActivity() {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ArogyaApp(vm: ArogyaViewModel = viewModel()) {
+    val session by vm.session.collectAsState()
     var selectedTab by remember { mutableIntStateOf(0) }
     val p2pStatus by vm.p2pManager.status.collectAsState()
     val salts by vm.salts.collectAsState()
 
+    if (session == null) {
+        AuthScreen(onLoginSuccess = { r, n, e, bg -> vm.signIn(r, n, e, bg) })
+        return
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("ArogyaMesh Android") },
+                title = { Text("ArogyaMesh (${session?.role})") },
+                actions = {
+                    TextButton(onClick = { vm.signOut() }) {
+                        Text("Logout", color = Color.White)
+                    }
+                },
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = Color(0xFF0D9488),
                     titleContentColor = Color.White
@@ -48,31 +62,44 @@ fun ArogyaApp(vm: ArogyaViewModel = viewModel()) {
         },
         bottomBar = {
             NavigationBar {
-                NavigationBarItem(
-                    selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
-                    label = { Text("Scanner") },
-                    icon = {}
+                val tabs = listOf(
+                    "Home" to Icons.Default.Home,
+                    "Scan" to Icons.Default.QrCodeScanner,
+                    "Cabinet" to Icons.Default.Medication,
+                    "Mesh Sync" to Icons.Default.WifiTethering,
+                    "Emergency ID" to Icons.Default.HealthAndSafety
                 )
-                NavigationBarItem(
-                    selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 },
-                    label = { Text("P2P Mesh") },
-                    icon = {}
-                )
-                NavigationBarItem(
-                    selected = selectedTab == 2,
-                    onClick = { selectedTab = 2 },
-                    label = { Text("ER Card") },
-                    icon = {}
-                )
+                tabs.forEachIndexed { idx, (label, icon) ->
+                    NavigationBarItem(
+                        selected = selectedTab == idx,
+                        onClick = { selectedTab = idx },
+                        label = { Text(label) },
+                        icon = { Icon(icon, contentDescription = label) }
+                    )
+                }
             }
         }
     ) { padding ->
         Column(modifier = Modifier.padding(padding)) {
             when (selectedTab) {
-                0 -> ScannerScreen(onCaptureSample = {})
-                1 -> Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                0 -> Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Welcome, ${session?.name}", style = MaterialTheme.typography.titleMedium)
+                    Text("Role: ${session?.role} • Blood Group: ${session?.bloodGroup}")
+                    Text("Offline Room SQLite Pre-bundled Salts: ${salts.size}")
+                }
+                1 -> ScannerScreen(onCaptureSample = {})
+                2 -> Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Family Medicine Cabinet (Offline Room DB)", style = MaterialTheme.typography.titleMedium)
+                    salts.forEach { s ->
+                        Card(modifier = Modifier.fillMaxWidth()) {
+                            Column(modifier = Modifier.padding(12.dp)) {
+                                Text(s.canonicalName, style = MaterialTheme.typography.titleSmall)
+                                Text("Jan Aushadhi: ${s.janAushadhiBrand} (₹${s.unitPriceInr}/tab)")
+                            }
+                        }
+                    }
+                }
+                3 -> Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("Offline P2P Mesh Status: $p2pStatus", style = MaterialTheme.typography.titleSmall)
                     Button(
                         onClick = { vm.p2pManager.startMeshNode("ASHA-Node-01") },
@@ -80,9 +107,12 @@ fun ArogyaApp(vm: ArogyaViewModel = viewModel()) {
                     ) {
                         Text("Start Nearby Connections P2P Mesh")
                     }
-                    Text("Offline Room SQLite Pre-bundled Salts: ${salts.size}")
                 }
-                2 -> EmergencyLockCard()
+                4 -> EmergencyLockCard(
+                    patientName = session?.name ?: "Patient",
+                    bloodGroup = session?.bloodGroup ?: "O+",
+                    breakGlassToken = session?.qrToken ?: "BG-QR-1001-SECURE"
+                )
             }
         }
     }
