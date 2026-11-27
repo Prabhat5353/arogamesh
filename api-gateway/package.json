@@ -1,0 +1,16 @@
+{
+  "name": "arogyamesh-api-gateway",
+  "version": "1.0.0",
+  "description": "ArogyaMesh Zero-Trust Break-Glass Vault & CRDT Offline Sync API Gateway",
+  "main": "src/server.js",
+  "type": "module",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test tests/gateway.test.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^4.21.0",
+    "uuid": "^10.0.0"
+  }
+}

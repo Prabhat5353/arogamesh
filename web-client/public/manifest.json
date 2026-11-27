@@ -1,0 +1,9 @@
+{
+  "name": "ArogyaMesh Clinical PWA",
+  "short_name": "ArogyaMesh",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F8FAFC",
+  "theme_color": "#0D9488",
+  "description": "Offline-first generic medicine finder, vernacular prescription de-jargoner, and zero-trust ER Break-Glass portal."
+}
