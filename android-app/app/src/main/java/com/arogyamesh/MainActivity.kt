@@ -22,7 +22,9 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme(
                 colorScheme = lightColorScheme(
-                    primary = Color(0xFF0D9488),
+                    primary = Color(0xFF1D868B),
+                    secondary = Color(0xFF122B41),
+                    error = Color(0xFFD41616),
                     background = Color(0xFFF8FAFC)
                 )
             ) {
@@ -89,13 +91,13 @@ fun ArogyaApp(vm: ArogyaViewModel = viewModel()) {
                     verticalArrangement = Arrangement.spacedBy(14.dp)
                 ) {
                     Card(
-                        colors = CardDefaults.cardColors(containerColor = Color(0xFF0D9488)),
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFF1D868B)),
                         shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("Namaste, ${session?.name}", style = MaterialTheme.typography.titleLarge, color = Color.White)
-                            Text("Role: ${session?.role} • Blood Group: ${session?.bloodGroup}", color = Color(0xFFCCFBF1), style = MaterialTheme.typography.bodyMedium)
+                            Text("Scan. Compare. Stay Safe.", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                            Text("Namaste, ${session?.name} • ${session?.role} • Blood: ${session?.bloodGroup}", color = Color(0xFFCCFBF1), style = MaterialTheme.typography.bodyMedium)
                         }
                     }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {

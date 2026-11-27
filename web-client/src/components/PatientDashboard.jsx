@@ -250,21 +250,33 @@ export default function PatientDashboard({ user, onUserUpdate, lang }) {
       {/* 1. CORE OCR STRIP SCANNER + PRICE COMPARISON + ONLINE BUY */}
       {subTab === "scanner" && (
         <div className="space-y-6">
+          {/* Canva Hero Banner */}
+          <div className="rounded-3xl bg-gradient-to-r from-[#f0fdfa] via-white to-[#ecfeff] border border-teal-100 px-6 py-6 shadow-sm">
+            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#122b41]">
+              {lang === "hi" ? "स्कैन करें। तुलना करें। सुरक्षित रहें।" : "Scan. Compare. Stay Safe."}
+            </h1>
+            <p className="mt-1 text-sm font-medium text-[#5c697b]">
+              {lang === "hi"
+                ? "एक सुरक्षित स्थान पर दवा की कीमतें और टकराव जांचें।"
+                : "Check medicine prices and interactions in one secure place."}
+            </p>
+          </div>
+
           {/* Upload / Camera / Quick Search Bar */}
           <div className="glass-card rounded-3xl p-6 space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
-                <h2 className="flex items-center gap-2 text-lg font-extrabold text-slate-900">
-                  <Camera className="h-5 w-5 text-[#0D9488]" />
-                  {lang === "hi" ? "दवा का पत्ता स्कैन करें (OCR + जेनेरिक तुलना)" : "Scan Medicine Strip (OCR + Price Comparison)"}
+                <h2 className="flex items-center gap-2 text-lg font-extrabold text-[#1d868b]">
+                  <Camera className="h-5 w-5 text-[#1d868b]" />
+                  {lang === "hi" ? "OCR दवा स्कैनर" : "OCR Medicine Strip Scanner"}
                 </h2>
-                <p className="text-xs text-slate-500">
-                  Upload any medicine strip photo or search across 257,153+ Indian medicines to see chemical salts, same-use generics, and online prices.
+                <p className="text-xs text-[#4d4d4d]">
+                  Upload a clear image of your medicine strip and we&apos;ll read the chemical salts, uses, and prices automatically.
                 </p>
               </div>
               <button
                 onClick={openWebcam}
-                className="inline-flex items-center gap-2 rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800"
+                className="inline-flex items-center gap-2 rounded-xl bg-[#122b41] px-4 py-2 text-xs font-bold text-white hover:opacity-90"
               >
                 <Camera className="h-4 w-4" /> Use Live Camera
               </button>
@@ -491,10 +503,15 @@ export default function PatientDashboard({ user, onUserUpdate, lang }) {
                   {/* Online Pharmacy Price Comparison & Direct Buy Links */}
                   {scanResult.clinical_match.online_price_comparison?.length > 0 && (
                     <div>
-                      <h4 className="mb-3 flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-500">
-                        <ShoppingCart className="h-4 w-4 text-[#0D9488]" />
-                        Online Price Comparison & Direct Buy
-                      </h4>
+                      <div className="mb-3">
+                        <h4 className="flex items-center gap-2 text-sm font-extrabold text-[#122b41]">
+                          <ShoppingCart className="h-4 w-4 text-[#1d868b]" />
+                          Compare generic prices
+                        </h4>
+                        <p className="text-xs text-[#5c697b]">
+                          Find the best available option without compromising trust.
+                        </p>
+                      </div>
                       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                         {scanResult.clinical_match.online_price_comparison.map((vendor, idx) => (
                           <div
