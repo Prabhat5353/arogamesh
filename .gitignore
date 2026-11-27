@@ -1,0 +1,49 @@
+# Python & ML
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+ml-vision-service/models/raw_datasets/
+colab-ml-pipeline/raw_datasets/
+colab-ml-pipeline/checkpoints/
+*.ckpt
+*.pt
+*.pth
+*.tar.gz
+*.zip
+*.csv
+!colab-ml-pipeline/sample_data/*.csv
+
+# Node.js
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+.env
+.env.local
+web-client/dist/
+api-gateway/data/
+*.db-journal
+*.db-wal
+
+# Android / Gradle
+android-app/.gradle/
+android-app/build/
+android-app/app/build/
+android-app/local.properties
+*.apk
+*.aab
+*.ap_
+*.dex
+.idea/
+*.iml
+
+# OS & Logs
+.DS_Store
+*.log
+/tmp/
