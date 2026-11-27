@@ -2,8 +2,11 @@ import React, { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   Camera,
+  CheckCircle2,
   ExternalLink,
   FileText,
+  Info,
+  Lock,
   MapPin,
   Pill,
   Plus,
@@ -11,8 +14,8 @@ import {
   QrCode,
   Search,
   ShieldAlert,
-  ShoppingCart,
-  TrendingDown,
+  ShieldCheck,
+  Tag,
   Trash2,
   Upload,
   UserPlus,
@@ -22,25 +25,83 @@ import { QRCodeSVG } from "qrcode.react";
 import StoreMap from "./StoreMap";
 import { ML_API, gwFetch } from "../utils/api";
 
-export default function PatientDashboard({ user, onUserUpdate, lang }) {
-  const [subTab, setSubTab] = useState("scanner");
-  const [activeProfile, setActiveProfile] = useState(user.familyProfiles?.[0]?.id || "fam-self");
+const DEFAULT_VENDORS = [
+  {
+    platform: "Jan Aushadhi",
+    badge: "82% OFF",
+    subtitle: "Generic equivalent",
+    priceLabel: "Best price",
+    savingsLabel: "Highest savings",
+    is_generic: true,
+    buy_url: "https://janaushadhi.gov.in/ProductList.aspx",
+  },
+  {
+    platform: "Tata 1mg",
+    subtitle: "Generic equivalent",
+    priceLabel: "Price",
+    savingsLabel: "Good savings",
+    is_generic: false,
+    buy_url: "https://www.1mg.com",
+  },
+  {
+    platform: "PharmEasy",
+    subtitle: "Generic equivalent",
+    priceLabel: "Price",
+    savingsLabel: "Good savings",
+    is_generic: false,
+    buy_url: "https://pharmeasy.in",
+  },
+  {
+    platform: "Flipkart Health+",
+    subtitle: "Generic equivalent",
+    priceLabel: "Price",
+    savingsLabel: "Savings available",
+    is_generic: false,
+    buy_url: "https://www.flipkart.com",
+  },
+  {
+    platform: "Amazon Pharmacy",
+    subtitle: "Generic equivalent",
+    priceLabel: "Price",
+    savingsLabel: "Savings available",
+    is_generic: false,
+    buy_url: "https://www.amazon.in",
+  },
+];
 
-  // Strip & Rx Scanner
+function MiniSparkline({ color = "#1d868b" }) {
+  return (
+    <svg viewBox="0 0 120 32" className="h-7 w-full">
+      <polyline
+        fill="none"
+        stroke={color}
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        points="2,24 22,18 42,22 64,12 86,20 106,8 118,14"
+      />
+    </svg>
+  );
+}
+
+export default function PatientDashboard({ user, onUserUpdate, lang, activeNav = "dashboard", onNavChange }) {
+  const [activeProfile, setActiveProfile] = useState(user.familyProfiles?.[0]?.id || "fam-self");
+  const fileInputRef = useRef(null);
+
+  // Strip Scanner
   const [stripFile, setStripFile] = useState(null);
-  const [previewUrl, setPreviewUrl] = useState(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState([]);
   const [scanResult, setScanResult] = useState(null);
   const [scanError, setScanError] = useState("");
   const [scanning, setScanning] = useState(false);
 
-  // Webcam modal state
+  // Webcam
   const [cameraOpen, setCameraOpen] = useState(false);
   const videoRef = useRef(null);
   const streamRef = useRef(null);
 
-  // Prescription De-Jargoner
+  // Prescription & Lab Reader
   const [rxFile, setRxFile] = useState(null);
   const [rxText, setRxText] = useState(
     "Tab Metformin 500mg SR 1-0-1 PC\nTab Ibuprofen 400mg SOS\nHbA1c: 8.2\nHemoglobin: 10.4"
@@ -49,7 +110,7 @@ export default function PatientDashboard({ user, onUserUpdate, lang }) {
   const [rxScanning, setRxScanning] = useState(false);
   const [stores, setStores] = useState([]);
 
-  // Family & Vault forms
+  // Family & Vault
   const [famName, setFamName] = useState("");
   const [famRel, setFamRel] = useState("Parent");
   const [bloodGroup, setBloodGroup] = useState(user.bloodGroup || "O+");
@@ -65,11 +126,7 @@ export default function PatientDashboard({ user, onUserUpdate, lang }) {
   }, []);
 
   const cabinet = user.cabinet || [];
-  const totalBrand = cabinet.reduce((s, c) => s + (c.monthlySpendBrand || 0), 0);
-  const totalGeneric = cabinet.reduce((s, c) => s + (c.monthlySpendGeneric || 0), 0);
-  const monthlySaved = Math.max(0, totalBrand - totalGeneric);
 
-  // Live autocomplete search across 257k+ medicines.db
   useEffect(() => {
     if (searchQuery.trim().length < 2) {
       setSearchResults([]);
@@ -113,7 +170,6 @@ export default function PatientDashboard({ user, onUserUpdate, lang }) {
   const handleFileChange = (file) => {
     if (!file) return;
     setStripFile(file);
-    setPreviewUrl(URL.createObjectURL(file));
     runScan({ file });
   };
 
@@ -166,17 +222,10 @@ export default function PatientDashboard({ user, onUserUpdate, lang }) {
     }
   };
 
-  const addMedToCabinet = async (name, salt, release = "IR", brandSpend = 150, genSpend = 25) => {
+  const addMedToCabinet = async (name, salt, release = "IR") => {
     const data = await gwFetch("/api/v1/patient/cabinet", {
       method: "POST",
-      body: JSON.stringify({
-        profileId: activeProfile,
-        name,
-        salt,
-        release,
-        monthlySpendBrand: brandSpend,
-        monthlySpendGeneric: genSpend,
-      }),
+      body: JSON.stringify({ profileId: activeProfile, name, salt, release }),
     });
     onUserUpdate({ ...user, cabinet: data.cabinet });
   };
@@ -212,389 +261,231 @@ export default function PatientDashboard({ user, onUserUpdate, lang }) {
     setTimeout(() => setVaultSavedMsg(""), 3000);
   };
 
-  const savingsHistory = user.savingsHistory || [
-    { month: "Jul", savedInr: 420 },
-    { month: "Aug", savedInr: 510 },
-    { month: "Sep", savedInr: 585 },
-    { month: "Oct", savedInr: 620 },
-    { month: "Nov", savedInr: monthlySaved || 682 },
-  ];
-  const maxSav = Math.max(...savingsHistory.map((s) => s.savedInr), 100);
+  const vendorCards = scanResult?.clinical_match?.online_price_comparison?.length
+    ? scanResult.clinical_match.online_price_comparison.slice(0, 5)
+    : DEFAULT_VENDORS;
 
   return (
     <div className="space-y-6">
-      {/* Clean Top Sub-Navigation */}
-      <div className="flex flex-wrap gap-2">
-        {[
-          { id: "scanner", label: lang === "hi" ? "दवा स्कैनर और कीमत तुलना" : "OCR Strip Scanner & Price Compare" },
-          { id: "rx", label: lang === "hi" ? "पर्चा और लैब समझें" : "Prescription & Lab Reader" },
-          { id: "cabinet", label: lang === "hi" ? "पारिवारिक कैबिनेट" : "Family Cabinet" },
-          { id: "overview", label: lang === "hi" ? "मासिक बचत" : "Savings Analytics" },
-          { id: "map", label: lang === "hi" ? "जन औषधि मानचित्र" : "Jan Aushadhi Map" },
-          { id: "vault", label: lang === "hi" ? "आपातकालीन QR" : "Emergency QR Vault" },
-        ].map((t) => (
+      {/* Mobile Sub-Nav */}
+      <div className="flex md:hidden flex-wrap gap-2">
+        {["dashboard", "medicines", "interactions", "emergency"].map((tab) => (
           <button
-            key={t.id}
-            onClick={() => setSubTab(t.id)}
-            className={`rounded-xl px-4 py-2 text-xs font-bold transition ${
-              subTab === t.id
-                ? "bg-[#0D9488] text-white shadow-sm"
-                : "bg-white text-slate-600 border border-slate-200 hover:bg-slate-50"
+            key={tab}
+            onClick={() => onNavChange?.(tab)}
+            className={`rounded-full px-3.5 py-1.5 text-xs font-bold capitalize ${
+              activeNav === tab ? "bg-[#1d868b] text-white" : "bg-white border border-slate-200 text-[#5c697b]"
             }`}
           >
-            {t.label}
+            {tab}
           </button>
         ))}
       </div>
 
-      {/* 1. CORE OCR STRIP SCANNER + PRICE COMPARISON + ONLINE BUY */}
-      {subTab === "scanner" && (
+      {/* ==================== DASHBOARD VIEW (EXACT CANVA LAYOUT) ==================== */}
+      {activeNav === "dashboard" && (
         <div className="space-y-6">
-          {/* Canva Hero Banner */}
-          <div className="rounded-3xl bg-gradient-to-r from-[#f0fdfa] via-white to-[#ecfeff] border border-teal-100 px-6 py-6 shadow-sm">
-            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-[#122b41]">
-              {lang === "hi" ? "स्कैन करें। तुलना करें। सुरक्षित रहें।" : "Scan. Compare. Stay Safe."}
-            </h1>
-            <p className="mt-1 text-sm font-medium text-[#5c697b]">
-              {lang === "hi"
-                ? "एक सुरक्षित स्थान पर दवा की कीमतें और टकराव जांचें।"
-                : "Check medicine prices and interactions in one secure place."}
-            </p>
-          </div>
+          {/* HERO SECTION */}
+          <div className="relative overflow-hidden rounded-3xl border border-slate-200/80 bg-gradient-to-r from-[#f4fbfb] via-white to-[#edf7f7] p-6 sm:p-8 shadow-sm">
+            <div className="grid gap-6 lg:grid-cols-12 lg:items-center">
+              <div className="lg:col-span-8 space-y-4">
+                <div>
+                  <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight text-[#122b41]">
+                    {lang === "hi" ? "स्कैन करें। तुलना करें। सुरक्षित रहें।" : "Scan. Compare. Stay Safe."}
+                  </h1>
+                  <p className="mt-1 text-sm font-medium text-[#5c697b]">
+                    {lang === "hi"
+                      ? "एक सुरक्षित स्थान पर दवा की कीमतें और टकराव जांचें।"
+                      : "Check medicine prices and interactions in one secure place."}
+                  </p>
+                </div>
 
-          {/* Upload / Camera / Quick Search Bar */}
-          <div className="glass-card rounded-3xl p-6 space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 className="flex items-center gap-2 text-lg font-extrabold text-[#1d868b]">
-                  <Camera className="h-5 w-5 text-[#1d868b]" />
-                  {lang === "hi" ? "OCR दवा स्कैनर" : "OCR Medicine Strip Scanner"}
-                </h2>
-                <p className="text-xs text-[#4d4d4d]">
-                  Upload a clear image of your medicine strip and we&apos;ll read the chemical salts, uses, and prices automatically.
-                </p>
+                {/* Inner Dashed OCR Scanner Card (Matches Canva Screenshot) */}
+                <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                  <div className="flex flex-col sm:flex-row items-center gap-5">
+                    {/* Document + Blister Pack SVG Illustration */}
+                    <div className="relative flex h-24 w-24 shrink-0 items-center justify-center rounded-xl border border-teal-100 bg-teal-50/40">
+                      <Pill className="h-10 w-10 text-[#1d868b]" />
+                      <span className="absolute top-1.5 left-1.5 h-3 w-3 border-t-2 border-l-2 border-[#1d868b]" />
+                      <span className="absolute bottom-1.5 right-1.5 h-3 w-3 border-b-2 border-r-2 border-[#1d868b]" />
+                    </div>
+
+                    <div className="flex-1 space-y-2 text-center sm:text-left">
+                      <h2 className="text-base font-extrabold text-[#1d868b]">
+                        OCR Medicine Strip Scanner
+                      </h2>
+                      <p className="text-xs text-[#4d4d4d]">
+                        Upload a clear image of your medicine strip and we&apos;ll read the details automatically.
+                      </p>
+                      <div className="flex flex-wrap justify-center sm:justify-start gap-2.5 pt-1">
+                        <input
+                          ref={fileInputRef}
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={(e) => handleFileChange(e.target.files?.[0])}
+                        />
+                        <button
+                          onClick={() => fileInputRef.current?.click()}
+                          className="inline-flex items-center gap-2 rounded-xl bg-[#1d868b] px-4 py-2.5 text-xs font-bold text-white shadow-sm hover:bg-[#176f73]"
+                        >
+                          <Upload className="h-4 w-4" />
+                          {stripFile ? stripFile.name.slice(0, 18) : "Upload medicine strip"}
+                        </button>
+                        <button
+                          onClick={openWebcam}
+                          className="inline-flex items-center gap-2 rounded-xl border border-[#1d868b]/40 bg-white px-4 py-2.5 text-xs font-bold text-[#1d868b] hover:bg-teal-50"
+                        >
+                          <Camera className="h-4 w-4" /> Use camera
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Quick Search Bar + Secure Badge */}
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1d868b]">
+                    <ShieldCheck className="h-4 w-4" /> Your scan is processed securely
+                  </div>
+                  <div className="relative flex-1 max-w-sm">
+                    <Search className="absolute left-3 top-2.5 h-3.5 w-3.5 text-slate-400" />
+                    <input
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="Quick search 257k+ brands/salts..."
+                      className="w-full rounded-xl border border-slate-200 bg-white pl-8 pr-3 py-1.5 text-xs"
+                    />
+                    {searchResults.length > 0 && (
+                      <div className="absolute z-20 mt-1 max-h-52 w-full overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-lg">
+                        {searchResults.slice(0, 8).map((item) => (
+                          <button
+                            key={item.id}
+                            onClick={() => {
+                              setSearchQuery(item.brand_name);
+                              setSearchResults([]);
+                              runScan({ brand: item.brand_name, ocr: item.canonical_name });
+                            }}
+                            className="flex w-full items-center justify-between border-b border-slate-100 px-3 py-2 text-left text-xs hover:bg-teal-50"
+                          >
+                            <span className="font-bold text-[#122b41]">{item.brand_name}</span>
+                            <span className="font-bold text-[#1d868b]">₹{item.unit_price_inr}/tab</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
               </div>
-              <button
-                onClick={openWebcam}
-                className="inline-flex items-center gap-2 rounded-xl bg-[#122b41] px-4 py-2 text-xs font-bold text-white hover:opacity-90"
-              >
-                <Camera className="h-4 w-4" /> Use Live Camera
-              </button>
+
+              {/* Right Hero Blister Pack Graphic */}
+              <div className="hidden lg:flex lg:col-span-4 justify-center">
+                <div className="relative rounded-2xl bg-white/80 border border-teal-100 p-6 text-center shadow-sm">
+                  <div className="mx-auto flex h-28 w-44 items-center justify-center rounded-xl bg-gradient-to-br from-teal-50 to-slate-100 border border-slate-200">
+                    <div className="grid grid-cols-4 gap-2">
+                      {[...Array(8)].map((_, i) => (
+                        <div key={i} className="h-5 w-5 rounded-full bg-white border-2 border-[#1d868b]/50 shadow-inner" />
+                      ))}
+                    </div>
+                  </div>
+                  <div className="mt-3 text-xs font-bold text-[#122b41]">Scan to know more about your medicine</div>
+                  <div className="mt-2 flex justify-center gap-2">
+                    <button onClick={() => runScan({ brand: "Telma 40", ocr: "Telmisartan 40mg IP 15 Tablets" })} className="rounded-lg bg-teal-50 px-2.5 py-1 text-[11px] font-bold text-[#1d868b]">Demo: Telma 40</button>
+                    <button onClick={() => runScan({ brand: "Dolo 650", ocr: "Paracetamol 650mg IP 15 Tablets" })} className="rounded-lg bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-700">Demo: Dolo 650</button>
+                  </div>
+                </div>
+              </div>
             </div>
 
             {cameraOpen && (
-              <div className="rounded-2xl border border-teal-300 bg-slate-950 p-4 text-center space-y-3">
-                <video ref={videoRef} autoPlay playsInline className="mx-auto max-h-64 rounded-xl" />
+              <div className="mt-4 rounded-2xl bg-slate-950 p-4 text-center space-y-3">
+                <video ref={videoRef} autoPlay playsInline className="mx-auto max-h-60 rounded-xl" />
                 <div className="flex justify-center gap-3">
-                  <button onClick={captureWebcam} className="rounded-xl bg-[#0D9488] px-5 py-2 text-xs font-bold text-white">
-                    Capture & Scan Now
-                  </button>
-                  <button onClick={closeWebcam} className="rounded-xl bg-slate-700 px-4 py-2 text-xs font-bold text-white">
-                    Cancel
-                  </button>
+                  <button onClick={captureWebcam} className="rounded-xl bg-[#1d868b] px-5 py-2 text-xs font-bold text-white">Capture & Scan</button>
+                  <button onClick={closeWebcam} className="rounded-xl bg-slate-700 px-4 py-2 text-xs font-bold text-white">Cancel</button>
                 </div>
               </div>
             )}
-
-            <div className="grid gap-4 md:grid-cols-2">
-              {/* Drag & Drop Image Upload */}
-              <label className="flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-teal-300 bg-teal-50/40 p-5 text-center hover:bg-teal-50">
-                {previewUrl ? (
-                  <img src={previewUrl} alt="Uploaded strip" className="max-h-28 rounded-lg object-contain mb-2" />
-                ) : (
-                  <Upload className="h-7 w-7 text-[#0D9488] mb-2" />
-                )}
-                <span className="text-sm font-bold text-teal-900">
-                  {stripFile ? stripFile.name : "Click or Drop Medicine Strip Photo"}
-                </span>
-                <span className="text-[11px] text-slate-500 mt-0.5">Auto-scans immediately with OpenCV Glare Removal + PP-OCRv4</span>
-                <input
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={(e) => handleFileChange(e.target.files?.[0])}
-                />
-              </label>
-
-              {/* Direct Search / Manual Fallback */}
-              <div className="flex flex-col justify-between space-y-3">
-                <div className="relative">
-                  <Search className="absolute left-3 top-2.5 h-4 w-4 text-slate-400" />
-                  <input
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="Or search any brand / salt (e.g. Dolo 650, Telma 40, Azithromycin)..."
-                    className="w-full rounded-xl border border-slate-200 bg-white pl-9 pr-3 py-2 text-sm"
-                  />
-                  {searchResults.length > 0 && (
-                    <div className="absolute z-20 mt-1 max-h-56 w-full overflow-y-auto rounded-xl border border-slate-200 bg-white shadow-lg">
-                      {searchResults.slice(0, 8).map((item) => (
-                        <button
-                          key={item.id}
-                          onClick={() => {
-                            setSearchQuery(item.brand_name);
-                            setSearchResults([]);
-                            runScan({ brand: item.brand_name, ocr: item.canonical_name });
-                          }}
-                          className="flex w-full items-center justify-between border-b border-slate-100 px-3 py-2 text-left text-xs hover:bg-teal-50"
-                        >
-                          <div>
-                            <div className="font-bold text-slate-800">{item.brand_name}</div>
-                            <div className="text-[11px] text-slate-500">{item.canonical_name}</div>
-                          </div>
-                          <span className="font-bold text-teal-700">₹{item.unit_price_inr}/tab</span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    onClick={() => searchQuery && runScan({ brand: searchQuery, ocr: searchQuery })}
-                    disabled={scanning || !searchQuery}
-                    className="rounded-xl bg-[#0D9488] px-4 py-2 text-xs font-bold text-white disabled:opacity-50"
-                  >
-                    {scanning ? "Scanning..." : "Compare Prices"}
-                  </button>
-                  <button
-                    onClick={() => runScan({ brand: "Dolo 650", ocr: "Paracetamol 650mg IP Tablets MRP Rs. 33.75 15 Tablets" })}
-                    className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                  >
-                    Try: Dolo 650
-                  </button>
-                  <button
-                    onClick={() => runScan({ brand: "Telma 40", ocr: "Telmisartan 40mg IP Tablets MRP Rs. 184.50 15 Tablets" })}
-                    className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                  >
-                    Try: Telma 40
-                  </button>
-                  <button
-                    onClick={() => runScan({ brand: "Brufen 400", ocr: "Ibuprofen 400mg IP Tablets MRP Rs. 29.00 15 Tablets" })}
-                    className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700"
-                  >
-                    Try: Brufen 400 (DDI)
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {scanning && (
-              <div className="rounded-xl bg-teal-50 p-3 text-xs font-bold text-teal-800">
-                Running OpenCV Glare Removal + PP-OCRv4 + 12,829-Salt NER Matcher...
-              </div>
-            )}
-            {scanError && (
-              <div className="rounded-xl bg-rose-50 p-3 text-xs font-bold text-rose-700">{scanError}</div>
-            )}
+            {scanning && <div className="mt-3 rounded-xl bg-teal-50 p-3 text-xs font-bold text-[#1d868b]">Scanning strip with OpenCV Glare Removal + PP-OCRv4 + 12,829-Salt NER...</div>}
+            {scanError && <div className="mt-3 rounded-xl bg-rose-50 p-3 text-xs font-bold text-rose-700">{scanError}</div>}
           </div>
 
-          {/* Scan Results */}
+          {/* LIVE SCAN DETAILS (Shown when user scans/searches a medicine) */}
           {scanResult && (
-            <div className="space-y-5">
-              {/* OCR Extracted Details Banner (Always visible so user sees what OCR read!) */}
-              <div className="glass-card rounded-2xl p-4 text-xs">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <span className="font-bold uppercase text-slate-500">OCR Extracted Text: </span>
-                    <span className="font-mono text-slate-800">
-                      {scanResult.extracted?.raw_text || "No text detected in image — try clearer lighting or search above"}
-                    </span>
-                  </div>
-                  <div className="flex flex-wrap gap-1.5">
-                    {scanResult.extracted?.salts?.map((s, i) => (
-                      <span key={i} className="rounded-full bg-teal-100 px-2.5 py-0.5 font-bold text-teal-800">
-                        Salt: {s}
-                      </span>
-                    ))}
-                  </div>
+            <div className="rounded-2xl border border-teal-200 bg-white p-5 shadow-sm space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3 text-xs">
+                <div>
+                  <span className="font-bold text-[#5c697b]">OCR Extracted: </span>
+                  <span className="font-mono text-[#122b41]">{scanResult.extracted?.raw_text || "No text detected"}</span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {scanResult.extracted?.salts?.map((s, i) => (
+                    <span key={i} className="rounded-full bg-teal-100 px-2.5 py-0.5 font-bold text-[#1d868b]">{s}</span>
+                  ))}
                 </div>
               </div>
 
-              {/* DDI & NTI Warnings */}
-              {scanResult.ddi_alerts?.map((a, i) => (
-                <div key={i} className="rounded-2xl border-2 border-rose-500 bg-rose-50 p-4 text-sm text-rose-900">
-                  <div className="flex items-center gap-2 font-bold text-rose-700">
-                    <AlertTriangle className="h-5 w-5" /> {a.severity} DRUG INTERACTION: {a.salts.join(" + ")}
-                  </div>
-                  <p className="mt-1 text-xs">{lang === "hi" ? a.mechanism_hi : a.mechanism_en}</p>
-                </div>
-              ))}
-
-              {scanResult.clinical_match?.nti_warning && (
-                <div className="rounded-2xl border-2 border-amber-500 bg-amber-50 p-4 text-xs font-bold text-amber-900">
-                  <ShieldAlert className="inline h-4 w-4 mr-1.5" />
-                  {lang === "hi" ? scanResult.clinical_match.nti_warning.hi : scanResult.clinical_match.nti_warning.en}
-                </div>
-              )}
-
-              {/* Unmatched fallback message */}
-              {!scanResult.clinical_match?.matched && (
-                <div className="glass-card rounded-2xl p-5 text-sm text-slate-700">
-                  <strong>Exact strip not matched automatically.</strong> Type the brand name or chemical salt in the search bar above to compare prices across 257,153+ medicines.
-                </div>
-              )}
-
-              {/* Matched Clinical Details + Savings */}
               {scanResult.clinical_match?.matched && (
-                <div className="glass-card rounded-2xl p-6 space-y-5">
+                <div className="space-y-4">
                   <div className="flex flex-wrap items-start justify-between gap-4">
-                    <div className="space-y-1 max-w-xl">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="rounded-full bg-teal-100 px-3 py-0.5 text-xs font-bold text-teal-800">
-                          {scanResult.clinical_match.reference_medicine?.brand_name}
-                        </span>
-                        <span className="rounded-full bg-slate-100 px-3 py-0.5 text-xs font-semibold text-slate-700">
-                          Release: {scanResult.clinical_match.release_type_locked}
-                        </span>
-                      </div>
-                      <h3 className="text-xl font-extrabold text-slate-900">
+                    <div className="max-w-2xl space-y-1">
+                      <h3 className="text-lg font-extrabold text-[#122b41]">
                         {scanResult.clinical_match.salt_info.canonical_name}
+                        <span className="ml-2 rounded-full bg-slate-100 px-2.5 py-0.5 text-xs font-semibold text-[#5c697b]">
+                          {scanResult.clinical_match.release_type_locked}
+                        </span>
                       </h3>
-                      <p className="text-sm text-slate-600">
+                      <p className="text-sm text-[#4d4d4d]">
                         <strong>Use: </strong>
-                        {lang === "hi"
-                          ? scanResult.clinical_match.salt_info.purpose_hi
-                          : scanResult.clinical_match.salt_info.purpose_en}
+                        {lang === "hi" ? scanResult.clinical_match.salt_info.purpose_hi : scanResult.clinical_match.salt_info.purpose_en}
                       </p>
-                      <p className="text-xs text-slate-500">
+                      <p className="text-xs text-[#5c697b]">
                         <strong>Side Effects: </strong>
-                        {lang === "hi"
-                          ? scanResult.clinical_match.salt_info.side_effects_hi
-                          : scanResult.clinical_match.salt_info.side_effects_en}
+                        {lang === "hi" ? scanResult.clinical_match.salt_info.side_effects_hi : scanResult.clinical_match.salt_info.side_effects_en}
                       </p>
                     </div>
-
-                    <div className="flex flex-col items-end gap-2">
-                      {scanResult.clinical_match.savings_percent > 0 && (
-                        <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-5 py-3 text-right">
-                          <div className="text-[11px] font-bold uppercase text-emerald-700">Generic Savings</div>
-                          <div className="text-2xl font-extrabold text-emerald-600">
-                            {scanResult.clinical_match.savings_percent}% OFF
-                          </div>
-                          <div className="text-xs font-semibold text-emerald-800">
-                            Save ₹{scanResult.clinical_match.estimated_monthly_savings_inr}/month
-                          </div>
-                        </div>
-                      )}
-                      <button
-                        onClick={() =>
-                          addMedToCabinet(
-                            scanResult.clinical_match.reference_medicine?.brand_name,
-                            scanResult.clinical_match.salt_info.canonical_name,
-                            scanResult.clinical_match.release_type_locked
-                          )
-                        }
-                        className="inline-flex items-center gap-1.5 rounded-xl bg-teal-50 px-3 py-2 text-xs font-bold text-teal-800 hover:bg-teal-100"
-                      >
-                        <Plus className="h-4 w-4" /> Add to My Cabinet
-                      </button>
-                    </div>
+                    <button
+                      onClick={() => addMedToCabinet(scanResult.clinical_match.reference_medicine?.brand_name, scanResult.clinical_match.salt_info.canonical_name, scanResult.clinical_match.release_type_locked)}
+                      className="inline-flex items-center gap-1.5 rounded-xl bg-teal-50 px-3 py-2 text-xs font-bold text-[#1d868b]"
+                    >
+                      <Plus className="h-4 w-4" /> Add to Cabinet
+                    </button>
                   </div>
 
                   {scanResult.tts_audio_hi && (
                     <div className="flex items-center gap-3 rounded-xl bg-slate-50 p-3">
-                      <Volume2 className="h-5 w-5 text-[#0D9488]" />
-                      <span className="text-xs font-bold text-slate-700">Hindi Voice Explanation:</span>
+                      <Volume2 className="h-5 w-5 text-[#1d868b]" />
+                      <span className="text-xs font-bold text-[#122b41]">Hindi Voice Explanation (Usage & Savings):</span>
                       <audio controls src={scanResult.tts_audio_hi} className="h-8 flex-1" />
                     </div>
                   )}
 
-                  {/* Online Pharmacy Price Comparison & Direct Buy Links */}
-                  {scanResult.clinical_match.online_price_comparison?.length > 0 && (
-                    <div>
-                      <div className="mb-3">
-                        <h4 className="flex items-center gap-2 text-sm font-extrabold text-[#122b41]">
-                          <ShoppingCart className="h-4 w-4 text-[#1d868b]" />
-                          Compare generic prices
-                        </h4>
-                        <p className="text-xs text-[#5c697b]">
-                          Find the best available option without compromising trust.
-                        </p>
-                      </div>
-                      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                        {scanResult.clinical_match.online_price_comparison.map((vendor, idx) => (
-                          <div
-                            key={idx}
-                            className={`flex flex-col justify-between rounded-2xl border p-4 ${
-                              vendor.is_generic
-                                ? "border-teal-400 bg-teal-50/50"
-                                : "border-slate-200 bg-white"
-                            }`}
-                          >
-                            <div>
-                              <div className="flex items-center justify-between">
-                                <span className="text-sm font-bold text-slate-900">{vendor.platform}</span>
-                                <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
-                                  {vendor.badge}
-                                </span>
-                              </div>
-                              <div className="mt-2 text-lg font-extrabold text-teal-700">
-                                ₹{vendor.estimated_price_inr}{" "}
-                                <span className="text-xs font-normal text-slate-500">
-                                  (₹{vendor.unit_price_inr}/tab)
-                                </span>
-                              </div>
-                            </div>
-                            <a
-                              href={vendor.buy_url}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="mt-3 inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-3 py-2 text-xs font-bold text-white hover:bg-slate-800"
-                            >
-                              Buy Online <ExternalLink className="h-3.5 w-3.5" />
-                            </a>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Same-Use / Same-Salt Medicine Comparison Table */}
+                  {/* Same-Salt Other Brands Price Comparison */}
                   {scanResult.clinical_match.alternatives?.length > 0 && (
                     <div>
-                      <h4 className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-500">
-                        Other Brands with Same Chemical Composition & Price Comparison ({scanResult.clinical_match.alternatives.length} options)
+                      <h4 className="mb-2 text-xs font-bold uppercase text-[#5c697b]">
+                        Other Brands with Same Chemical Composition ({scanResult.clinical_match.alternatives.length} options)
                       </h4>
                       <div className="overflow-x-auto">
                         <table className="w-full text-left text-xs">
                           <thead>
-                            <tr className="border-b border-slate-200 text-slate-500 uppercase">
-                              <th className="py-2">Medicine Brand</th>
-                              <th className="py-2">Manufacturer</th>
-                              <th className="py-2">Pack</th>
-                              <th className="py-2">MRP</th>
-                              <th className="py-2">Per Tablet</th>
-                              <th className="py-2">Price Diff</th>
+                            <tr className="border-b border-slate-200 text-[#5c697b]">
+                              <th className="py-2">Brand</th><th className="py-2">Manufacturer</th><th className="py-2">Pack</th><th className="py-2">MRP</th><th className="py-2">Per Tab</th><th className="py-2">Diff</th>
                             </tr>
                           </thead>
                           <tbody>
-                            {scanResult.clinical_match.alternatives.map((alt) => (
+                            {scanResult.clinical_match.alternatives.slice(0, 8).map((alt) => (
                               <tr key={alt.id} className="border-b border-slate-100">
-                                <td className="py-2.5 font-bold text-slate-800">
+                                <td className="py-2 font-bold text-[#122b41]">
                                   {alt.brand_name}
-                                  {alt.is_jan_aushadhi === 1 && (
-                                    <span className="ml-2 rounded bg-[#0D9488] px-2 py-0.5 text-[10px] text-white">
-                                      JAN AUSHADHI
-                                    </span>
-                                  )}
+                                  {alt.is_jan_aushadhi === 1 && <span className="ml-1.5 rounded bg-[#1d868b] px-1.5 py-0.5 text-[10px] text-white">JAN AUSHADHI</span>}
                                 </td>
-                                <td className="py-2.5 text-slate-500">{alt.manufacturer}</td>
-                                <td className="py-2.5">{alt.pack_size}</td>
-                                <td className="py-2.5">₹{alt.mrp_inr}</td>
-                                <td className="py-2.5 font-extrabold text-teal-700">₹{alt.unit_price_inr}</td>
-                                <td className="py-2.5">
-                                  {alt.savings_vs_ref_pct > 0 ? (
-                                    <span className="rounded-full bg-emerald-100 px-2 py-0.5 font-bold text-emerald-700">
-                                      {alt.savings_vs_ref_pct}% cheaper
-                                    </span>
-                                  ) : alt.savings_vs_ref_pct < 0 ? (
-                                    <span className="text-slate-400">
-                                      {Math.abs(alt.savings_vs_ref_pct)}% higher
-                                    </span>
-                                  ) : (
-                                    <span className="text-slate-400">Same</span>
-                                  )}
+                                <td className="py-2 text-[#5c697b]">{alt.manufacturer}</td>
+                                <td className="py-2">{alt.pack_size}</td>
+                                <td className="py-2">₹{alt.mrp_inr}</td>
+                                <td className="py-2 font-extrabold text-[#1d868b]">₹{alt.unit_price_inr}</td>
+                                <td className="py-2">
+                                  {alt.savings_vs_ref_pct > 0 ? <span className="rounded-full bg-emerald-100 px-2 py-0.5 font-bold text-emerald-700">{alt.savings_vs_ref_pct}% cheaper</span> : "—"}
                                 </td>
                               </tr>
                             ))}
@@ -607,50 +498,152 @@ export default function PatientDashboard({ user, onUserUpdate, lang }) {
               )}
             </div>
           )}
+
+          {/* BOTTOM TWO-COLUMN GRID (EXACT CANVA SCREENSHOT) */}
+          <div className="grid gap-6 lg:grid-cols-12">
+            {/* LEFT 8 COLS: Compare generic prices */}
+            <div className="lg:col-span-8 rounded-3xl border border-slate-200 bg-white p-5 shadow-sm space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-3">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-teal-50 text-[#1d868b]">
+                    <Tag className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <h3 className="text-base font-extrabold text-[#122b41]">Compare generic prices</h3>
+                    <p className="text-xs text-[#5c697b]">Find the best available option without compromising trust.</p>
+                  </div>
+                </div>
+                <button
+                  onClick={() => onNavChange?.("medicines")}
+                  className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 px-3 py-1.5 text-xs font-semibold text-[#5c697b] hover:bg-slate-50"
+                >
+                  <Info className="h-3.5 w-3.5" /> How it works
+                </button>
+              </div>
+
+              {/* 5 Vendor Cards */}
+              <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-5">
+                {vendorCards.map((v, idx) => (
+                  <div
+                    key={idx}
+                    className={`relative flex flex-col justify-between rounded-2xl p-3.5 ${
+                      v.is_generic
+                        ? "border-2 border-[#1d868b] bg-teal-50/20"
+                        : "border border-slate-200 bg-white"
+                    }`}
+                  >
+                    {v.is_generic && (
+                      <span className="absolute -top-2.5 right-2 rounded-full bg-[#1d868b] px-2 py-0.5 text-[10px] font-bold text-white">
+                        {v.badge || "82% OFF"}
+                      </span>
+                    )}
+                    <div className="space-y-2">
+                      <div className="text-xs font-extrabold text-[#122b41] leading-tight">
+                        {v.platform.replace(" (Govt PMBJP)", "")}
+                      </div>
+                      <div className="text-[11px] text-[#5c697b]">Generic equivalent</div>
+                      <div className="text-sm font-extrabold text-[#1d868b]">
+                        {v.estimated_price_inr ? `₹${v.estimated_price_inr}` : v.priceLabel}
+                      </div>
+                      <MiniSparkline color={v.is_generic ? "#1d868b" : "#94a3b8"} />
+                      <div className="flex items-center gap-1 text-[10px] font-semibold text-[#1d868b]">
+                        <CheckCircle2 className="h-3 w-3 shrink-0" />
+                        {v.is_generic ? "Highest savings" : "Good savings"}
+                      </div>
+                    </div>
+                    <a
+                      href={v.buy_url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className={`mt-3 inline-flex items-center justify-center gap-1 rounded-xl py-2 text-xs font-bold transition ${
+                        v.is_generic
+                          ? "bg-[#1d868b] text-white hover:bg-[#176f73]"
+                          : "border border-slate-200 bg-white text-[#122b41] hover:bg-slate-50"
+                      }`}
+                    >
+                      View offer <ExternalLink className="h-3 w-3" />
+                    </a>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* RIGHT 4 COLS: Drug-Drug Interaction + ER Break-Glass Cards */}
+            <div className="lg:col-span-4 flex flex-col gap-4">
+              {/* Amber DDI Card */}
+              <div className="rounded-3xl border border-amber-200 bg-[#fffbeb] p-5 shadow-sm space-y-3">
+                <div className="flex items-start gap-3">
+                  <AlertTriangle className="h-8 w-8 shrink-0 text-[#f8a441]" />
+                  <div>
+                    <h4 className="text-sm font-extrabold text-[#122b41]">Drug-Drug Interaction</h4>
+                    <p className="mt-0.5 text-xs text-[#5c697b]">
+                      {scanResult?.ddi_alerts?.length
+                        ? `${scanResult.ddi_alerts.length} interaction(s) detected with your cabinet!`
+                        : "Potential interaction detected — review before taking together"}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  onClick={() => onNavChange?.("interactions")}
+                  className="w-full rounded-xl border border-[#f8a441] bg-white py-2 text-xs font-bold text-[#d97706] hover:bg-amber-50"
+                >
+                  Review Interactions
+                </button>
+              </div>
+
+              {/* Crimson ER Break-Glass Card */}
+              <div className="rounded-3xl border border-rose-200 bg-[#fef2f2] p-5 shadow-sm space-y-2.5">
+                <div className="flex items-center gap-3">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[#d41616] text-white">
+                    <ShieldAlert className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <h4 className="text-sm font-extrabold text-[#d41616]">ER Break-Glass</h4>
+                    <p className="text-xs font-semibold text-[#122b41]">Emergency access session</p>
+                  </div>
+                </div>
+                <div className="text-3xl font-extrabold tracking-tight text-[#d41616]">30:00</div>
+                <button
+                  onClick={() => onNavChange?.("emergency")}
+                  className="w-full rounded-xl bg-[#d41616] py-2.5 text-xs font-bold text-white hover:bg-rose-700"
+                >
+                  Start emergency access
+                </button>
+                <div className="flex items-center justify-center gap-1 text-[10px] font-medium text-[#5c697b]">
+                  <Lock className="h-3 w-3" /> Emergency access is logged for audit.
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       )}
 
-      {/* 2. PRESCRIPTION & LAB DE-JARGONER (IMAGE UPLOAD + OFFLINE VS ONLINE COMPARISON + DOCTOR EXPLANATION) */}
-      {subTab === "rx" && (
+      {/* ==================== MEDICINES & PRESCRIPTION READER ==================== */}
+      {activeNav === "medicines" && (
         <div className="space-y-6">
           <div className="glass-card rounded-3xl p-6 space-y-4">
-            <h2 className="flex items-center gap-2 text-lg font-extrabold text-slate-900">
-              <FileText className="h-5 w-5 text-[#0D9488]" />
-              Doctor Prescription & Lab Report Reader (OCR + Online Cross-Verification)
+            <h2 className="flex items-center gap-2 text-lg font-extrabold text-[#122b41]">
+              <FileText className="h-5 w-5 text-[#1d868b]" />
+              Doctor Prescription & Lab Report Reader (Offline OCR + Online RxNorm/OpenFDA)
             </h2>
-            <p className="text-xs text-slate-500">
-              Upload a photo of a handwritten/printed doctor prescription or lab report, or paste text below. Both Offline OCR/NER and Online RxNorm/OpenFDA models analyze and explain it like a doctor.
-            </p>
-
             <div className="grid gap-4 md:grid-cols-2">
-              <label className="flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-teal-300 bg-teal-50/40 p-5 text-center hover:bg-teal-50">
-                <Upload className="h-7 w-7 text-[#0D9488] mb-2" />
-                <span className="text-sm font-bold text-teal-900">
-                  {rxFile ? rxFile.name : "Upload Doctor Prescription / Lab Report Photo"}
-                </span>
-                <span className="text-[11px] text-slate-500 mt-0.5">Auto-extracts via PP-OCRv4 & verifies online</span>
+              <label className="flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-[#1d868b]/40 bg-teal-50/40 p-5 text-center">
+                <Upload className="h-7 w-7 text-[#1d868b] mb-2" />
+                <span className="text-sm font-bold text-[#122b41]">{rxFile ? rxFile.name : "Upload Doctor Prescription / Lab Photo"}</span>
                 <input
                   type="file"
                   accept="image/*"
                   className="hidden"
                   onChange={(e) => {
                     const f = e.target.files?.[0];
-                    if (f) {
-                      setRxFile(f);
-                      handleScanRx(f);
-                    }
+                    if (f) { setRxFile(f); handleScanRx(f); }
                   }}
                 />
               </label>
-
               <div className="space-y-2">
                 <textarea rows={4} value={rxText} onChange={(e) => setRxText(e.target.value)} className="w-full rounded-xl border border-slate-200 p-3 font-mono text-xs" />
-                <button
-                  onClick={() => handleScanRx(null)}
-                  disabled={rxScanning}
-                  className="rounded-xl bg-[#0D9488] px-5 py-2.5 text-xs font-bold text-white disabled:opacity-50"
-                >
-                  {rxScanning ? "Analyzing Prescription..." : "Analyze & Explain Like a Doctor"}
+                <button onClick={() => handleScanRx(null)} disabled={rxScanning} className="rounded-xl bg-[#1d868b] px-5 py-2.5 text-xs font-bold text-white">
+                  {rxScanning ? "Analyzing..." : "Analyze & Explain Like a Doctor"}
                 </button>
               </div>
             </div>
@@ -658,145 +651,64 @@ export default function PatientDashboard({ user, onUserUpdate, lang }) {
 
           {rxResult && (
             <div className="space-y-4">
-              {/* Doctor-Like Clinical Summary + Hindi TTS */}
               {rxResult.doctor_summary && (
-                <div className="glass-card rounded-2xl border-l-4 border-l-[#0D9488] p-5 space-y-3">
-                  <div className="text-xs font-bold uppercase tracking-wider text-teal-700">
-                    Doctor-Like Clinical Explanation
-                  </div>
-                  <p className="text-sm font-medium text-slate-800">
-                    {lang === "hi" ? rxResult.doctor_summary.hi : rxResult.doctor_summary.en}
-                  </p>
-                  {rxResult.tts_audio_hi && (
-                    <div className="flex items-center gap-3 rounded-xl bg-slate-50 p-2.5">
-                      <Volume2 className="h-5 w-5 text-[#0D9488]" />
-                      <span className="text-xs font-bold text-slate-700">Hindi Voice Explanation:</span>
-                      <audio controls src={rxResult.tts_audio_hi} className="h-8 flex-1" />
-                    </div>
-                  )}
+                <div className="glass-card rounded-2xl border-l-4 border-l-[#1d868b] p-5 space-y-3">
+                  <div className="text-xs font-bold uppercase text-[#1d868b]">Doctor-Like Clinical Explanation</div>
+                  <p className="text-sm font-medium text-[#122b41]">{lang === "hi" ? rxResult.doctor_summary.hi : rxResult.doctor_summary.en}</p>
+                  {rxResult.tts_audio_hi && <audio controls src={rxResult.tts_audio_hi} className="h-8 w-full" />}
                 </div>
               )}
-
-              {/* Offline OCR vs Online Verification Comparison */}
               {rxResult.offline_vs_online_comparison && (
                 <div className="grid gap-4 md:grid-cols-2">
                   <div className="glass-card rounded-2xl p-4 space-y-2">
-                    <div className="text-xs font-bold uppercase text-slate-500">
-                      Offline Model ({rxResult.offline_vs_online_comparison.offline_ocr_engine})
-                    </div>
-                    <div className="font-mono text-xs text-slate-700 bg-slate-50 p-2.5 rounded-lg max-h-28 overflow-y-auto">
-                      {rxResult.raw_text}
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {rxResult.offline_vs_online_comparison.offline_extracted_salts?.map((s, i) => (
-                        <span key={i} className="rounded-full bg-teal-100 px-2.5 py-0.5 text-xs font-bold text-teal-800">{s}</span>
-                      ))}
-                    </div>
+                    <div className="text-xs font-bold uppercase text-[#5c697b]">Offline Model ({rxResult.offline_vs_online_comparison.offline_ocr_engine})</div>
+                    <div className="font-mono text-xs bg-slate-50 p-2 rounded-lg">{rxResult.raw_text}</div>
                   </div>
-
                   <div className="glass-card rounded-2xl p-4 space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold uppercase text-slate-500">
-                        Online Model ({rxResult.offline_vs_online_comparison.online_engine})
-                      </span>
-                      <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${rxResult.offline_vs_online_comparison.online_reachable ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-700"}`}>
-                        {rxResult.offline_vs_online_comparison.online_reachable ? "Online Verified" : "Local Fallback"}
-                      </span>
-                    </div>
-                    <div className="space-y-1.5 text-xs">
-                      {rxResult.offline_vs_online_comparison.online_verified_salts?.map((v, i) => (
-                        <div key={i} className="rounded-lg bg-slate-50 p-2">
-                          <strong>{v.salt}</strong> (RxCUI: {v.rxnorm_cui})
-                          <div className="text-[11px] text-slate-600">{v.online_indication}</div>
-                        </div>
-                      ))}
-                    </div>
+                    <div className="text-xs font-bold uppercase text-[#5c697b]">Online Model ({rxResult.offline_vs_online_comparison.online_engine})</div>
+                    {rxResult.offline_vs_online_comparison.online_verified_salts?.map((v, i) => (
+                      <div key={i} className="text-xs bg-slate-50 p-2 rounded-lg"><strong>{v.salt}</strong> (RxCUI: {v.rxnorm_cui}) — {v.online_indication}</div>
+                    ))}
                   </div>
                 </div>
               )}
-
-              {/* DDI Alerts */}
-              {rxResult.ddi_alerts?.map((a, i) => (
-                <div key={i} className="rounded-2xl border-2 border-rose-500 bg-rose-50 p-4 text-xs text-rose-900">
-                  <strong className="text-rose-700">{a.severity} DDI: {a.salts.join(" + ")}</strong> — {lang === "hi" ? a.mechanism_hi : a.mechanism_en}
-                </div>
-              ))}
-
-              {/* Schedules & Lab Findings */}
-              <div className="grid gap-4 md:grid-cols-2">
-                <div className="glass-card rounded-2xl p-4 space-y-2">
-                  <h3 className="text-xs font-bold uppercase text-slate-500">Daily Pill Schedule</h3>
-                  {rxResult.medication_schedules?.map((m, i) => (
-                    <div key={i} className="rounded-xl bg-white p-3 border border-slate-200 text-xs">
-                      <div className="font-mono text-[11px] text-slate-400">{m.raw_line}</div>
-                      <div className="font-bold text-teal-800 mt-1">{lang === "hi" ? m.instruction_hi : m.instruction_en}</div>
-                    </div>
-                  ))}
-                </div>
-                <div className="glass-card rounded-2xl p-4 space-y-2">
-                  <h3 className="text-xs font-bold uppercase text-slate-500">Lab Report Analysis</h3>
-                  {rxResult.lab_findings?.map((lf, i) => (
-                    <div key={i} className="rounded-xl bg-white p-3 border border-slate-200 text-xs space-y-1">
-                      <div className="flex justify-between">
-                        <span>{lf.display_name}: <strong>{lf.value} {lf.unit}</strong></span>
-                        <span className="font-bold text-rose-600">{lf.status}</span>
-                      </div>
-                      <div className="text-[11px] text-slate-600">{lang === "hi" ? lf.meaning_hi : lf.meaning_en}</div>
-                    </div>
-                  ))}
-                </div>
-              </div>
             </div>
           )}
+
+          {/* Jan Aushadhi Map */}
+          <div className="glass-card rounded-3xl p-6 space-y-3">
+            <h3 className="flex items-center gap-2 text-sm font-bold text-[#122b41]"><MapPin className="h-4 w-4 text-[#1d868b]" /> Nearby Jan Aushadhi Stores</h3>
+            <StoreMap stores={stores} />
+          </div>
         </div>
       )}
 
-      {/* 3. FAMILY CABINET */}
-      {subTab === "cabinet" && (
+      {/* ==================== INTERACTIONS & FAMILY CABINET ==================== */}
+      {activeNav === "interactions" && (
         <div className="grid gap-6 lg:grid-cols-3">
           <div className="glass-card rounded-2xl p-6 space-y-4">
-            <h3 className="flex items-center gap-2 text-sm font-bold text-slate-800">
-              <UserPlus className="h-4 w-4 text-[#0D9488]" /> Family Sub-Profiles
-            </h3>
-            <div className="space-y-2">
-              {(user.familyProfiles || []).map((fp) => (
-                <button
-                  key={fp.id}
-                  onClick={() => setActiveProfile(fp.id)}
-                  className={`w-full rounded-xl border p-3 text-left text-xs ${
-                    activeProfile === fp.id ? "border-[#0D9488] bg-teal-50 font-bold" : "border-slate-200 bg-white"
-                  }`}
-                >
-                  {fp.name} ({fp.relation}) • {fp.bloodGroup}
-                </button>
-              ))}
-            </div>
+            <h3 className="flex items-center gap-2 text-sm font-bold text-[#122b41]"><UserPlus className="h-4 w-4 text-[#1d868b]" /> Family Profiles</h3>
+            {(user.familyProfiles || []).map((fp) => (
+              <button key={fp.id} onClick={() => setActiveProfile(fp.id)} className={`w-full rounded-xl border p-3 text-left text-xs ${activeProfile === fp.id ? "border-[#1d868b] bg-teal-50 font-bold" : "border-slate-200 bg-white"}`}>
+                {fp.name} ({fp.relation}) • {fp.bloodGroup}
+              </button>
+            ))}
             <form onSubmit={addFamilyMember} className="space-y-2 pt-2 border-t border-slate-200">
               <input placeholder="Member Name" value={famName} onChange={(e) => setFamName(e.target.value)} className="w-full rounded-lg border border-slate-200 px-3 py-1.5 text-xs" />
-              <input placeholder="Relation (Mother, Child)" value={famRel} onChange={(e) => setFamRel(e.target.value)} className="w-full rounded-lg border border-slate-200 px-3 py-1.5 text-xs" />
-              <button className="w-full rounded-lg bg-[#0D9488] py-2 text-xs font-bold text-white">+ Add Family Member</button>
+              <input placeholder="Relation" value={famRel} onChange={(e) => setFamRel(e.target.value)} className="w-full rounded-lg border border-slate-200 px-3 py-1.5 text-xs" />
+              <button className="w-full rounded-lg bg-[#1d868b] py-2 text-xs font-bold text-white">+ Add Family Member</button>
             </form>
           </div>
-
           <div className="glass-card rounded-2xl p-6 lg:col-span-2 space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="flex items-center gap-2 text-sm font-bold text-slate-800">
-                <Pill className="h-4 w-4 text-[#0D9488]" /> Active Medicine Cabinet
-              </h3>
-              <button onClick={() => addMedToCabinet("Atorva 10", "Atorvastatin 10mg", "IR")} className="rounded-lg bg-teal-50 px-3 py-1.5 text-xs font-bold text-teal-800">
-                + Add Atorvastatin 10mg
-              </button>
-            </div>
+            <h3 className="flex items-center gap-2 text-sm font-bold text-[#122b41]"><Pill className="h-4 w-4 text-[#1d868b]" /> Active Medicine Cabinet (DDI Guarded)</h3>
             <div className="grid gap-3 sm:grid-cols-2">
               {cabinet.filter((c) => !c.profileId || c.profileId === activeProfile).map((med) => (
                 <div key={med.id} className="flex items-center justify-between rounded-xl border border-slate-200 bg-white p-3.5">
                   <div>
-                    <div className="text-sm font-bold text-slate-800">{med.name}</div>
-                    <div className="text-xs text-slate-500">{med.salt} ({med.release})</div>
+                    <div className="text-sm font-bold text-[#122b41]">{med.name}</div>
+                    <div className="text-xs text-[#5c697b]">{med.salt} ({med.release})</div>
                   </div>
-                  <button onClick={() => removeMed(med.id)} className="text-slate-400 hover:text-rose-600">
-                    <Trash2 className="h-4 w-4" />
-                  </button>
+                  <button onClick={() => removeMed(med.id)} className="text-slate-400 hover:text-rose-600"><Trash2 className="h-4 w-4" /></button>
                 </div>
               ))}
             </div>
@@ -804,97 +716,25 @@ export default function PatientDashboard({ user, onUserUpdate, lang }) {
         </div>
       )}
 
-      {/* 4. SAVINGS ANALYTICS */}
-      {subTab === "overview" && (
-        <div className="grid gap-6 lg:grid-cols-3">
-          <div className="glass-card rounded-2xl p-6 lg:col-span-2">
-            <div className="flex items-center justify-between">
-              <h2 className="flex items-center gap-2 text-base font-bold text-slate-800">
-                <TrendingDown className="h-5 w-5 text-[#0D9488]" />
-                Chronic Monthly Generic Savings Analytics
-              </h2>
-              <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-emerald-800">
-                Saving ₹{monthlySaved}/mo
-              </span>
-            </div>
-            <div className="mt-6 flex h-44 items-end gap-4 border-b border-slate-200 pb-2">
-              {savingsHistory.map((item) => (
-                <div key={item.month} className="flex flex-1 flex-col items-center gap-2">
-                  <span className="text-xs font-bold text-teal-700">₹{item.savedInr}</span>
-                  <div
-                    style={{ height: `${Math.round((item.savedInr / maxSav) * 120)}px` }}
-                    className="w-full max-w-[48px] rounded-t-xl bg-gradient-to-t from-[#0D9488] to-teal-400 transition-all"
-                  />
-                  <span className="text-xs font-semibold text-slate-500">{item.month}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="glass-card rounded-2xl p-6 space-y-4">
-            <h3 className="text-sm font-bold text-slate-800">Patient Health Identity</h3>
-            <div className="rounded-xl bg-teal-50 p-4 text-sm">
-              <div className="font-bold text-teal-900">{user.name}</div>
-              <div className="text-xs text-teal-700">ID: {user.id} • Blood: {user.bloodGroup}</div>
-              <div className="mt-2 text-xs text-slate-600">
-                Family Profiles: {(user.familyProfiles || []).length} • Active Meds: {cabinet.length}
-              </div>
-            </div>
-            <button
-              onClick={() => setSubTab("vault")}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-rose-600 py-2.5 text-xs font-bold text-white hover:bg-rose-700"
-            >
-              <QrCode className="h-4 w-4" /> View Lock-Screen Emergency QR
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* 5. JAN AUSHADHI MAP */}
-      {subTab === "map" && (
-        <div className="glass-card rounded-2xl p-6 space-y-4">
-          <h2 className="flex items-center gap-2 text-base font-bold text-slate-800">
-            <MapPin className="h-5 w-5 text-[#0D9488]" />
-            Nearest Jan Aushadhi Kendras & Pharmacies (Leaflet + OpenStreetMap)
-          </h2>
-          <StoreMap stores={stores} />
-        </div>
-      )}
-
-      {/* 6. EMERGENCY QR VAULT */}
-      {subTab === "vault" && (
+      {/* ==================== EMERGENCY QR VAULT ==================== */}
+      {activeNav === "emergency" && (
         <div className="grid gap-6 lg:grid-cols-2">
           <form onSubmit={saveVault} className="glass-card rounded-2xl p-6 space-y-4">
-            <h2 className="text-base font-bold text-slate-800">AES-256-GCM Emergency Vault Manager</h2>
+            <h2 className="text-base font-bold text-[#122b41]">AES-256-GCM Emergency Vault Manager</h2>
             {vaultSavedMsg && <div className="rounded-lg bg-emerald-50 p-2.5 text-xs font-bold text-emerald-700">{vaultSavedMsg}</div>}
-            <div>
-              <label className="text-xs font-semibold text-slate-600">Blood Group</label>
-              <select value={bloodGroup} onChange={(e) => setBloodGroup(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm">
-                {["O+", "O-", "A+", "A-", "B+", "B-", "AB+", "AB-"].map((bg) => <option key={bg}>{bg}</option>)}
-              </select>
-            </div>
-            <div>
-              <label className="text-xs font-semibold text-slate-600">Critical Allergies</label>
-              <input value={allergiesText} onChange={(e) => setAllergiesText(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm" />
-            </div>
-            <div>
-              <label className="text-xs font-semibold text-slate-600">Emergency Contact</label>
-              <input value={emergencyContact} onChange={(e) => setEmergencyContact(e.target.value)} className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-sm" />
-            </div>
-            <button className="rounded-xl bg-[#0D9488] px-5 py-2.5 text-xs font-bold text-white">
-              Re-Encrypt & Save Vault
-            </button>
+            <select value={bloodGroup} onChange={(e) => setBloodGroup(e.target.value)} className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm">
+              {["O+", "O-", "A+", "A-", "B+", "B-", "AB+", "AB-"].map((bg) => <option key={bg}>{bg}</option>)}
+            </select>
+            <input value={allergiesText} onChange={(e) => setAllergiesText(e.target.value)} placeholder="Allergies" className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm" />
+            <input value={emergencyContact} onChange={(e) => setEmergencyContact(e.target.value)} placeholder="Emergency Contact" className="w-full rounded-xl border border-slate-200 px-3 py-2 text-sm" />
+            <button className="rounded-xl bg-[#1d868b] px-5 py-2.5 text-xs font-bold text-white">Re-Encrypt & Save Vault</button>
           </form>
-
           <div className="glass-card flex flex-col items-center justify-center rounded-2xl p-6 text-center space-y-3">
-            <span className="rounded-full bg-rose-100 px-3 py-1 text-xs font-bold text-rose-700">
-              PRINTABLE LOCK-SCREEN BREAK-GLASS CARD
-            </span>
+            <span className="rounded-full bg-rose-100 px-3 py-1 text-xs font-bold text-[#d41616]">LOCK-SCREEN BREAK-GLASS QR</span>
             <QRCodeSVG value={user.qrToken || `BG-QR-${user.id}`} size={160} />
-            <div className="text-sm font-bold text-slate-900">{user.name} • Blood: {bloodGroup}</div>
-            <div className="text-xs text-rose-700 font-semibold">Allergies: {allergiesText}</div>
-            <div className="font-mono text-xs text-slate-500">Token: {user.qrToken || `BG-QR-${user.id}`}</div>
-            <button onClick={() => window.print()} className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-slate-700 hover:bg-slate-50">
+            <div className="text-sm font-bold text-[#122b41]">{user.name} • Blood: {bloodGroup}</div>
+            <div className="text-xs font-semibold text-[#d41616]">Allergies: {allergiesText}</div>
+            <button onClick={() => window.print()} className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-[#122b41]">
               <Printer className="h-4 w-4" /> Print Emergency Card
             </button>
           </div>
