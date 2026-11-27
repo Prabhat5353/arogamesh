@@ -10,6 +10,11 @@ export default function DoctorPortal({ user }) {
   const [auditLogs, setAuditLogs] = useState([]);
   const [chainValid, setChainValid] = useState(true);
 
+  // Patient Treatment History Lookup by UID / QR
+  const [lookupUid, setLookupUid] = useState("PAT-ABHA-1001");
+  const [patientHistory, setPatientHistory] = useState(null);
+  const [lookupError, setLookupError] = useState("");
+
   // Digital Prescription Builder with Live DDI Warnings
   const [rxPatientId, setRxPatientId] = useState("PAT-ABHA-1001");
   const [activePatientSalts] = useState(["Warfarin 5mg", "Telmisartan 40mg"]);
@@ -85,6 +90,17 @@ export default function DoctorPortal({ user }) {
     loadAuditAndRx();
   };
 
+  const fetchPatientHistory = async () => {
+    setLookupError("");
+    try {
+      const data = await gwFetch(`/api/v1/doctor/patient-history/${encodeURIComponent(lookupUid.trim())}`);
+      setPatientHistory(data.patient);
+    } catch (e) {
+      setPatientHistory(null);
+      setLookupError(e.message);
+    }
+  };
+
   return (
     <div className="space-y-6">
       <div className="glass-card flex flex-wrap items-center justify-between gap-4 rounded-2xl p-4">
@@ -92,9 +108,10 @@ export default function DoctorPortal({ user }) {
           <div className="text-sm font-bold text-slate-900">{user.name}</div>
           <div className="text-xs text-slate-500">NMC Reg: {user.nmcRegId} • {user.hospital}</div>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           {[
             { id: "breakglass", label: "ER Break-Glass Scanner" },
+            { id: "history", label: "Patient UID / QR History" },
             { id: "rxbuilder", label: "Digital Prescription Builder" },
             { id: "audit", label: "SHA-256 Audit Ledger" },
           ].map((t) => (
@@ -138,6 +155,38 @@ export default function DoctorPortal({ user }) {
               <div className="text-xs text-rose-800"><strong>Allergies:</strong> {breakGlassRes.emergencyVitals.criticalAllergies.join(", ")}</div>
               <div className="text-xs text-slate-700"><strong>Active DDI Meds:</strong> {breakGlassRes.emergencyVitals.activeDdiMeds.join(", ")}</div>
               <div className="text-[11px] font-bold text-teal-700">Scope: EMERGENCY_VITALS_ONLY • Full Private History Sealed</div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {subTab === "history" && (
+        <div className="glass-card rounded-2xl p-6 space-y-4">
+          <h2 className="text-base font-bold text-slate-800">Patient Past Treatment & Health Issues (via Shared UID / QR)</h2>
+          <div className="flex gap-3">
+            <input value={lookupUid} onChange={(e) => setLookupUid(e.target.value)} placeholder="Enter Patient UID (e.g. PAT-ABHA-1001) or QR Token" className="flex-1 rounded-xl border border-slate-200 px-3 py-2 text-sm" />
+            <button onClick={fetchPatientHistory} className="rounded-xl bg-[#1d868b] px-5 py-2 text-xs font-bold text-white">
+              Fetch Past Treatment
+            </button>
+          </div>
+          {lookupError && <div className="rounded-xl bg-rose-50 p-3 text-xs font-bold text-rose-700">{lookupError}</div>}
+          {patientHistory && (
+            <div className="space-y-4">
+              <div className="rounded-xl bg-teal-50 p-4 text-xs space-y-1">
+                <div className="text-sm font-bold text-[#122b41]">{patientHistory.name} ({patientHistory.age}y) • Blood: {patientHistory.bloodGroup}</div>
+                <div className="text-rose-700 font-semibold">Allergies: {(patientHistory.allergies || []).join(", ") || "None"}</div>
+                <div className="text-slate-700">Active Cabinet Meds: {(patientHistory.cabinet || []).map((c) => c.name).join(", ") || "None"}</div>
+              </div>
+              <div className="space-y-2">
+                <h3 className="text-xs font-bold uppercase text-slate-500">Uploaded Prescriptions & Lab Reports ({(patientHistory.medicalRecords || []).length})</h3>
+                {(patientHistory.medicalRecords || []).map((rec) => (
+                  <div key={rec.id} className="rounded-xl border border-slate-200 bg-white p-3 text-xs space-y-1">
+                    <div className="font-bold text-[#122b41]">{rec.title}</div>
+                    <p className="text-slate-600">{rec.doctorSummary}</p>
+                    <div className="font-mono text-[11px] text-slate-500">{rec.rawText}</div>
+                  </div>
+                ))}
+              </div>
             </div>
           )}
         </div>

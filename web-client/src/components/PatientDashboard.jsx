@@ -109,6 +109,7 @@ export default function PatientDashboard({ user, onUserUpdate, lang, activeNav =
   const [rxResult, setRxResult] = useState(null);
   const [rxScanning, setRxScanning] = useState(false);
   const [stores, setStores] = useState([]);
+  const [schemes, setSchemes] = useState([]);
 
   // Family & Vault
   const [famName, setFamName] = useState("");
@@ -122,6 +123,9 @@ export default function PatientDashboard({ user, onUserUpdate, lang, activeNav =
     fetch(`${ML_API}/api/v1/nearby-stores?lat=28.6139&lon=77.2090`)
       .then((r) => r.json())
       .then((d) => setStores(d.stores || []))
+      .catch(() => {});
+    gwFetch("/api/v1/schemes")
+      .then((d) => setSchemes(d.schemes || []))
       .catch(() => {});
   }, []);
 
@@ -216,7 +220,23 @@ export default function PatientDashboard({ user, onUserUpdate, lang, activeNav =
       fd.append("active_cabinet_salts", JSON.stringify(cabinet.map((c) => c.salt)));
       fd.append("include_tts", "true");
       const res = await fetch(`${ML_API}/api/v1/scan-prescription`, { method: "POST", body: fd });
-      setRxResult(await res.json());
+      const data = await res.json();
+      setRxResult(data);
+      // Auto-save uploaded prescription / lab report to Patient's longitudinal vault
+      try {
+        const saved = await gwFetch("/api/v1/patient/records", {
+          method: "POST",
+          body: JSON.stringify({
+            title: uploadedFile ? uploadedFile.name : "Prescription & Lab Analysis",
+            type: "PRESCRIPTION_LAB",
+            rawText: data.raw_text || "",
+            detectedSalts: data.detected_salts || [],
+            labFindings: data.lab_findings || [],
+            doctorSummary: data.doctor_summary?.en || "",
+          }),
+        });
+        onUserUpdate({ ...user, medicalRecords: saved.medicalRecords });
+      } catch {}
     } finally {
       setRxScanning(false);
     }
@@ -675,6 +695,51 @@ export default function PatientDashboard({ user, onUserUpdate, lang, activeNav =
             </div>
           )}
 
+          {/* Saved Longitudinal Prescriptions & Lab Reports */}
+          <div className="glass-card rounded-3xl p-6 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-sm font-bold text-[#122b41]">Saved Prescriptions & Lab History ({(user.medicalRecords || []).length})</h3>
+              <span className="rounded-full bg-teal-50 px-3 py-1 text-xs font-bold text-[#1d868b]">Share UID: {user.id}</span>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2">
+              {(user.medicalRecords || []).map((rec) => (
+                <div key={rec.id} className="rounded-xl border border-slate-200 bg-white p-3.5 text-xs space-y-1">
+                  <div className="flex justify-between font-bold text-[#122b41]">
+                    <span>{rec.title}</span>
+                    <span className="text-[10px] text-[#5c697b]">{new Date(rec.createdAt).toLocaleDateString()}</span>
+                  </div>
+                  <p className="text-[#5c697b]">{rec.doctorSummary}</p>
+                  <div className="flex flex-wrap gap-1 pt-1">
+                    {(rec.detectedSalts || []).map((s, idx) => (
+                      <span key={idx} className="rounded bg-teal-50 px-2 py-0.5 text-[10px] font-bold text-[#1d868b]">{s}</span>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Government Health Schemes & Facilities */}
+          {schemes.length > 0 && (
+            <div className="glass-card rounded-3xl p-6 space-y-3">
+              <h3 className="text-sm font-bold text-[#122b41]">Government Healthcare Facilities & Schemes Available for You</h3>
+              <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                {schemes.map((sc) => (
+                  <div key={sc.id} className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-4 text-xs space-y-2">
+                    <div>
+                      <div className="font-extrabold text-[#1d868b]">{sc.name}</div>
+                      <div className="mt-1 font-semibold text-[#122b41]">{sc.benefit}</div>
+                      <div className="mt-1 text-[#5c697b]">{sc.facilities}</div>
+                    </div>
+                    <a href={sc.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 font-bold text-[#1d868b] hover:underline">
+                      Official Govt Portal <ExternalLink className="h-3 w-3" />
+                    </a>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
           {/* Jan Aushadhi Map */}
           <div className="glass-card rounded-3xl p-6 space-y-3">
             <h3 className="flex items-center gap-2 text-sm font-bold text-[#122b41]"><MapPin className="h-4 w-4 text-[#1d868b]" /> Nearby Jan Aushadhi Stores</h3>
@@ -730,12 +795,15 @@ export default function PatientDashboard({ user, onUserUpdate, lang, activeNav =
             <button className="rounded-xl bg-[#1d868b] px-5 py-2.5 text-xs font-bold text-white">Re-Encrypt & Save Vault</button>
           </form>
           <div className="glass-card flex flex-col items-center justify-center rounded-2xl p-6 text-center space-y-3">
-            <span className="rounded-full bg-rose-100 px-3 py-1 text-xs font-bold text-[#d41616]">LOCK-SCREEN BREAK-GLASS QR</span>
+            <span className="rounded-full bg-rose-100 px-3 py-1 text-xs font-bold text-[#d41616]">SHAREABLE TREATMENT UID & BREAK-GLASS QR</span>
             <QRCodeSVG value={user.qrToken || `BG-QR-${user.id}`} size={160} />
             <div className="text-sm font-bold text-[#122b41]">{user.name} • Blood: {bloodGroup}</div>
+            <div className="rounded-lg bg-teal-50 px-3 py-1 font-mono text-xs font-bold text-[#1d868b]">
+              Treatment UID: {user.id} | QR: {user.qrToken || `BG-QR-${user.id}`}
+            </div>
             <div className="text-xs font-semibold text-[#d41616]">Allergies: {allergiesText}</div>
             <button onClick={() => window.print()} className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-[#122b41]">
-              <Printer className="h-4 w-4" /> Print Emergency Card
+              <Printer className="h-4 w-4" /> Print Emergency & Treatment Card
             </button>
           </div>
         </div>

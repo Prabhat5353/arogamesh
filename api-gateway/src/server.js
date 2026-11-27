@@ -105,6 +105,18 @@ function loadOrSeedStore() {
       { id: "fam-self", relation: "Self", name: "Ramesh Kumar Sharma", age: 58, bloodGroup: "O+" },
       { id: "fam-mother", relation: "Mother", name: "Kamla Devi", age: 79, bloodGroup: "B+" },
     ],
+    medicalRecords: [
+      {
+        id: "REC-INIT-01",
+        type: "LAB_AND_RX",
+        title: "Diabetes & BP Follow-up",
+        rawText: "Tab Metformin 500mg SR 1-0-1 PC\nHbA1c: 8.2%",
+        detectedSalts: ["Metformin 500mg"],
+        labFindings: [{ marker: "HbA1c", value: 8.2, unit: "%", status: "HIGH" }],
+        doctorSummary: "HbA1c (8.2%) is elevated. Continue Metformin SR 500mg and consult doctor for diet/dose review.",
+        createdAt: new Date(Date.now() - 86400000 * 5).toISOString(),
+      },
+    ],
     cabinet: [
       { id: "cab-1", profileId: "fam-self", name: "Warf 5", salt: "Warfarin 5mg", release: "IR", monthlySpendBrand: 88, monthlySpendGeneric: 12 },
       { id: "cab-2", profileId: "fam-self", name: "Telma 40", salt: "Telmisartan 40mg", release: "IR", monthlySpendBrand: 369, monthlySpendGeneric: 42 },
@@ -281,6 +293,7 @@ app.post("/api/v1/auth/register", (req, res) => {
       emergencyContacts: Array.isArray(emergencyContacts) ? emergencyContacts : [String(emergencyContacts)].filter(Boolean),
       qrToken,
       familyProfiles: [{ id: "fam-self", relation: "Self", name, age: Number(age) || 30, bloodGroup }],
+      medicalRecords: [],
       cabinet: [],
       savingsHistory: [{ month: "Nov", savedInr: 0 }],
     });
@@ -426,6 +439,109 @@ app.delete("/api/v1/patient/cabinet/:itemId", requireAuth, requireRole("PATIENT"
   user.cabinet = (user.cabinet || []).filter((c) => c.id !== req.params.itemId);
   saveStore();
   res.json({ cabinet: user.cabinet });
+});
+
+// Save uploaded Prescription / Lab Report to Patient's longitudinal record
+app.post("/api/v1/patient/records", requireAuth, requireRole("PATIENT"), (req, res) => {
+  const user = users.get(req.user.sub);
+  const { title = "Prescription / Lab Upload", type = "PRESCRIPTION_LAB", rawText = "", detectedSalts = [], labFindings = [], doctorSummary = "" } = req.body || {};
+  const record = {
+    id: `REC-${uuidv4().slice(0, 8).toUpperCase()}`,
+    type,
+    title,
+    rawText,
+    detectedSalts,
+    labFindings,
+    doctorSummary,
+    createdAt: new Date().toISOString(),
+  };
+  user.medicalRecords = [record, ...(user.medicalRecords || [])];
+  saveStore();
+  res.status(201).json({ record, medicalRecords: user.medicalRecords });
+});
+
+app.get("/api/v1/patient/records", requireAuth, requireRole("PATIENT"), (req, res) => {
+  const user = users.get(req.user.sub);
+  res.json({ medicalRecords: user?.medicalRecords || [] });
+});
+
+// Doctor Lookup of Patient Past Treatment & Health Issues via Shared UID or QR Token
+app.get("/api/v1/doctor/patient-history/:uidOrQr", requireAuth, requireRole("DOCTOR"), (req, res) => {
+  const key = decodeURIComponent(req.params.uidOrQr || "").trim();
+  let patient = users.get(key);
+  if (!patient) {
+    for (const u of users.values()) {
+      if (u.role === "PATIENT" && (u.qrToken === key || u.id.toLowerCase() === key.toLowerCase())) {
+        patient = u;
+        break;
+      }
+    }
+  }
+  if (!patient || patient.role !== "PATIENT") {
+    return res.status(404).json({ error: "Patient UID / QR not found." });
+  }
+  const patientRx = prescriptions.filter((p) => p.patientId === patient.id);
+  res.json({
+    patient: {
+      id: patient.id,
+      name: patient.name,
+      age: patient.age,
+      bloodGroup: patient.bloodGroup,
+      allergies: patient.allergies || [],
+      emergencyContacts: patient.emergencyContacts || [],
+      cabinet: patient.cabinet || [],
+      medicalRecords: patient.medicalRecords || [],
+      doctorPrescriptions: patientRx,
+    },
+  });
+});
+
+// Government Health Schemes & Facilities
+app.get("/api/v1/schemes", (_req, res) => {
+  res.json({
+    schemes: [
+      {
+        id: "pmjay",
+        name: "Ayushman Bharat PM-JAY",
+        benefit: "₹5,00,000 / family / year cashless hospitalization",
+        eligibility: "SECC-listed & eligible low-income families across empanelled govt/private hospitals",
+        facilities: "Surgery, ICU, Oncology, Cardiology, Nephrology & 1,949+ procedures",
+        url: "https://pmjay.gov.in/",
+      },
+      {
+        id: "pmbjp",
+        name: "PMBJP Jan Aushadhi Kendras",
+        benefit: "50%–85% cheaper quality generic medicines",
+        eligibility: "All Indian citizens (no income limit)",
+        facilities: "2,400+ generic drugs & 300+ surgical items at govt-regulated prices",
+        url: "https://janaushadhi.gov.in/",
+      },
+      {
+        id: "npcdcs",
+        name: "NPCDCS Free Diabetes, BP & Cancer Care",
+        benefit: "Free NCD screening, glucometer strips & free chronic medicines",
+        eligibility: "All citizens aged 30+ at Govt PHCs, CHCs & District Hospitals",
+        facilities: "Free Metformin, Amlodipine, Telmisartan, Insulin & HbA1c/BP checkups",
+        url: "https://mohfw.gov.in/",
+      },
+      {
+        id: "abha",
+        name: "ABHA Digital Health ID",
+        benefit: "Unified longitudinal health records & QR sharing across hospitals",
+        eligibility: "All Indian citizens",
+        facilities: "Paperless OPD registration, lab & prescription portability",
+        url: "https://abha.abdm.gov.in/",
+      },
+      {
+        id: "amb",
+        name: "Anaemia Mukt Bharat & Free Diagnostics",
+        benefit: "Free Hemoglobin testing, Iron-Folic Acid & B12 supplementation",
+        eligibility: "Women, children, adolescents & anemic patients at Govt clinics",
+        facilities: "Free CBC, HbA1c, Thyroid & Lipid tests under Free Diagnostics Initiative",
+        url: "https://anemiamuktbharat.info/",
+      },
+    ],
+  });
 });
 
 // ==================== DOCTOR PRESCRIPTION & BREAK-GLASS ====================
