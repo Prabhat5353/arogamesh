@@ -18,7 +18,7 @@ from app.clinical_engine import (
     synthesize_tts_base64,
 )
 from app.ocr_ner import extract_pharma_entities, reload_ner_model, run_ocr
-from app.preprocessor import preprocess_strip_image
+from app.preprocessor import preprocess_strip_dual, preprocess_strip_image
 
 app = FastAPI(
     title="ArogyaMesh Clinical Vision & Intelligence Engine",
@@ -68,8 +68,8 @@ async def scan_medicine(
         if not img_bytes:
             raise HTTPException(status_code=400, detail="Uploaded image is empty.")
         try:
-            preprocessed = preprocess_strip_image(img_bytes)
-            detected_text, ocr_lines = run_ocr(preprocessed)
+            enhanced, orig = preprocess_strip_dual(img_bytes)
+            detected_text, ocr_lines = run_ocr(enhanced, fallback_img=orig)
             if detected_text:
                 raw_text = f"{raw_text} {detected_text}".strip()
         except ValueError as exc:
@@ -78,9 +78,10 @@ async def scan_medicine(
     if not raw_text and not brand_hint:
         raise HTTPException(status_code=400, detail="Provide either an image file, ocr_text, or brand_hint.")
 
-    extracted = extract_pharma_entities(raw_text or brand_hint or "")
+    extracted = extract_pharma_entities(raw_text or brand_hint or "", ocr_lines=ocr_lines)
     match_res = lookup_medicine_and_generics(
-        brand_query=brand_hint or raw_text,
+        brand_query=brand_hint,
+        brand_candidates=extracted["brand_candidates"],
         canonical_composition=extracted["canonical_composition"],
         release_type=extracted["release_type"],
         scanned_mrp=extracted["mrp_inr"],
