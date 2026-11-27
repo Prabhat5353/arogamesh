@@ -82,10 +82,36 @@ fun ArogyaApp(vm: ArogyaViewModel = viewModel()) {
     ) { padding ->
         Column(modifier = Modifier.padding(padding)) {
             when (selectedTab) {
-                0 -> Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Welcome, ${session?.name}", style = MaterialTheme.typography.titleMedium)
-                    Text("Role: ${session?.role} • Blood Group: ${session?.bloodGroup}")
-                    Text("Offline Room SQLite Pre-bundled Salts: ${salts.size}")
+                0 -> Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = Color(0xFF0D9488)),
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Namaste, ${session?.name}", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                            Text("Role: ${session?.role} • Blood Group: ${session?.bloodGroup}", color = Color(0xFFCCFBF1), style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        ElevatedCard(modifier = Modifier.weight(1f)) {
+                            Column(modifier = Modifier.padding(14.dp)) {
+                                Text("Offline Salts", style = MaterialTheme.typography.labelMedium, color = Color(0xFF64748B))
+                                Text("${salts.size} Ready", style = MaterialTheme.typography.titleMedium, color = Color(0xFF0D9488))
+                            }
+                        }
+                        ElevatedCard(modifier = Modifier.weight(1f)) {
+                            Column(modifier = Modifier.padding(14.dp)) {
+                                Text("Vault Security", style = MaterialTheme.typography.labelMedium, color = Color(0xFF64748B))
+                                Text("AES-256-GCM", style = MaterialTheme.typography.titleMedium, color = Color(0xFF0F172A))
+                            }
+                        }
+                    }
                 }
                 1 -> ScannerScreen(onCaptureSample = {})
                 2 -> Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

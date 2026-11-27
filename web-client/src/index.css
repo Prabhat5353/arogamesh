@@ -2,9 +2,20 @@
 @tailwind components;
 @tailwind utilities;
 
+body {
+  font-family: "Plus Jakarta Sans", "Noto Sans Devanagari", system-ui, -apple-system, sans-serif;
+  background: radial-gradient(circle at top left, #f0fdfa 0%, #f8fafc 45%, #f1f5f9 100%);
+  min-height: 100vh;
+}
+
 .glass-card {
-  background: rgba(255, 255, 255, 0.85);
-  backdrop-filter: blur(12px);
-  border: 1px solid rgba(203, 213, 225, 0.7);
-  box-shadow: 0 4px 20px rgba(15, 23, 42, 0.04);
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(16px);
+  border: 1px solid rgba(226, 232, 240, 0.9);
+  box-shadow: 0 10px 30px -10px rgba(15, 23, 42, 0.06), 0 2px 6px rgba(13, 148, 136, 0.04);
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.glass-card:hover {
+  box-shadow: 0 14px 36px -12px rgba(15, 23, 42, 0.09), 0 4px 10px rgba(13, 148, 136, 0.06);
 }
