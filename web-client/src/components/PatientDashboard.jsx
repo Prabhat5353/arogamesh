@@ -41,10 +41,12 @@ export default function PatientDashboard({ user, onUserUpdate, lang }) {
   const streamRef = useRef(null);
 
   // Prescription De-Jargoner
+  const [rxFile, setRxFile] = useState(null);
   const [rxText, setRxText] = useState(
     "Tab Metformin 500mg SR 1-0-1 PC\nTab Ibuprofen 400mg SOS\nHbA1c: 8.2\nHemoglobin: 10.4"
   );
   const [rxResult, setRxResult] = useState(null);
+  const [rxScanning, setRxScanning] = useState(false);
   const [stores, setStores] = useState([]);
 
   // Family & Vault forms
@@ -148,13 +150,20 @@ export default function PatientDashboard({ user, onUserUpdate, lang }) {
     setCameraOpen(false);
   };
 
-  const handleScanRx = async () => {
-    const fd = new FormData();
-    fd.append("prescription_text", rxText);
-    fd.append("active_cabinet_salts", JSON.stringify(cabinet.map((c) => c.salt)));
-    fd.append("include_tts", "true");
-    const res = await fetch(`${ML_API}/api/v1/scan-prescription`, { method: "POST", body: fd });
-    setRxResult(await res.json());
+  const handleScanRx = async (uploadedFile = null) => {
+    setRxScanning(true);
+    try {
+      const fd = new FormData();
+      if (uploadedFile) fd.append("file", uploadedFile);
+      else if (rxFile) fd.append("file", rxFile);
+      if (rxText.trim() && !uploadedFile) fd.append("prescription_text", rxText);
+      fd.append("active_cabinet_salts", JSON.stringify(cabinet.map((c) => c.salt)));
+      fd.append("include_tts", "true");
+      const res = await fetch(`${ML_API}/api/v1/scan-prescription`, { method: "POST", body: fd });
+      setRxResult(await res.json());
+    } finally {
+      setRxScanning(false);
+    }
   };
 
   const addMedToCabinet = async (name, salt, release = "IR", brandSpend = 150, genSpend = 25) => {
@@ -528,7 +537,7 @@ export default function PatientDashboard({ user, onUserUpdate, lang }) {
                   {scanResult.clinical_match.alternatives?.length > 0 && (
                     <div>
                       <h4 className="mb-2 text-xs font-bold uppercase tracking-wider text-slate-500">
-                        Same-Use & Same-Salt Equivalents (Sorted Lowest Price First)
+                        Other Brands with Same Chemical Composition & Price Comparison ({scanResult.clinical_match.alternatives.length} options)
                       </h4>
                       <div className="overflow-x-auto">
                         <table className="w-full text-left text-xs">
@@ -539,6 +548,7 @@ export default function PatientDashboard({ user, onUserUpdate, lang }) {
                               <th className="py-2">Pack</th>
                               <th className="py-2">MRP</th>
                               <th className="py-2">Per Tablet</th>
+                              <th className="py-2">Price Diff</th>
                             </tr>
                           </thead>
                           <tbody>
@@ -556,6 +566,19 @@ export default function PatientDashboard({ user, onUserUpdate, lang }) {
                                 <td className="py-2.5">{alt.pack_size}</td>
                                 <td className="py-2.5">₹{alt.mrp_inr}</td>
                                 <td className="py-2.5 font-extrabold text-teal-700">₹{alt.unit_price_inr}</td>
+                                <td className="py-2.5">
+                                  {alt.savings_vs_ref_pct > 0 ? (
+                                    <span className="rounded-full bg-emerald-100 px-2 py-0.5 font-bold text-emerald-700">
+                                      {alt.savings_vs_ref_pct}% cheaper
+                                    </span>
+                                  ) : alt.savings_vs_ref_pct < 0 ? (
+                                    <span className="text-slate-400">
+                                      {Math.abs(alt.savings_vs_ref_pct)}% higher
+                                    </span>
+                                  ) : (
+                                    <span className="text-slate-400">Same</span>
+                                  )}
+                                </td>
                               </tr>
                             ))}
                           </tbody>
@@ -570,31 +593,142 @@ export default function PatientDashboard({ user, onUserUpdate, lang }) {
         </div>
       )}
 
-      {/* 2. PRESCRIPTION & LAB DE-JARGONER */}
+      {/* 2. PRESCRIPTION & LAB DE-JARGONER (IMAGE UPLOAD + OFFLINE VS ONLINE COMPARISON + DOCTOR EXPLANATION) */}
       {subTab === "rx" && (
-        <div className="glass-card rounded-2xl p-6 space-y-4">
-          <h2 className="flex items-center gap-2 text-base font-bold text-slate-800">
-            <FileText className="h-5 w-5 text-[#0D9488]" />
-            Vernacular Prescription & Lab De-Jargoner
-          </h2>
-          <textarea rows={4} value={rxText} onChange={(e) => setRxText(e.target.value)} className="w-full rounded-xl border border-slate-200 p-3 font-mono text-xs" />
-          <button onClick={handleScanRx} className="rounded-xl bg-[#0D9488] px-4 py-2 text-xs font-bold text-white">
-            Translate Prescription & Labs
-          </button>
+        <div className="space-y-6">
+          <div className="glass-card rounded-3xl p-6 space-y-4">
+            <h2 className="flex items-center gap-2 text-lg font-extrabold text-slate-900">
+              <FileText className="h-5 w-5 text-[#0D9488]" />
+              Doctor Prescription & Lab Report Reader (OCR + Online Cross-Verification)
+            </h2>
+            <p className="text-xs text-slate-500">
+              Upload a photo of a handwritten/printed doctor prescription or lab report, or paste text below. Both Offline OCR/NER and Online RxNorm/OpenFDA models analyze and explain it like a doctor.
+            </p>
+
+            <div className="grid gap-4 md:grid-cols-2">
+              <label className="flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-teal-300 bg-teal-50/40 p-5 text-center hover:bg-teal-50">
+                <Upload className="h-7 w-7 text-[#0D9488] mb-2" />
+                <span className="text-sm font-bold text-teal-900">
+                  {rxFile ? rxFile.name : "Upload Doctor Prescription / Lab Report Photo"}
+                </span>
+                <span className="text-[11px] text-slate-500 mt-0.5">Auto-extracts via PP-OCRv4 & verifies online</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    if (f) {
+                      setRxFile(f);
+                      handleScanRx(f);
+                    }
+                  }}
+                />
+              </label>
+
+              <div className="space-y-2">
+                <textarea rows={4} value={rxText} onChange={(e) => setRxText(e.target.value)} className="w-full rounded-xl border border-slate-200 p-3 font-mono text-xs" />
+                <button
+                  onClick={() => handleScanRx(null)}
+                  disabled={rxScanning}
+                  className="rounded-xl bg-[#0D9488] px-5 py-2.5 text-xs font-bold text-white disabled:opacity-50"
+                >
+                  {rxScanning ? "Analyzing Prescription..." : "Analyze & Explain Like a Doctor"}
+                </button>
+              </div>
+            </div>
+          </div>
+
           {rxResult && (
-            <div className="space-y-2">
-              {rxResult.tts_audio_hi && <audio controls src={rxResult.tts_audio_hi} className="h-8 w-full" />}
-              {rxResult.medication_schedules?.map((m, i) => (
-                <div key={i} className="rounded-xl bg-white p-3 border border-slate-200 text-xs">
-                  <div className="font-bold text-teal-800">{lang === "hi" ? m.instruction_hi : m.instruction_en}</div>
+            <div className="space-y-4">
+              {/* Doctor-Like Clinical Summary + Hindi TTS */}
+              {rxResult.doctor_summary && (
+                <div className="glass-card rounded-2xl border-l-4 border-l-[#0D9488] p-5 space-y-3">
+                  <div className="text-xs font-bold uppercase tracking-wider text-teal-700">
+                    Doctor-Like Clinical Explanation
+                  </div>
+                  <p className="text-sm font-medium text-slate-800">
+                    {lang === "hi" ? rxResult.doctor_summary.hi : rxResult.doctor_summary.en}
+                  </p>
+                  {rxResult.tts_audio_hi && (
+                    <div className="flex items-center gap-3 rounded-xl bg-slate-50 p-2.5">
+                      <Volume2 className="h-5 w-5 text-[#0D9488]" />
+                      <span className="text-xs font-bold text-slate-700">Hindi Voice Explanation:</span>
+                      <audio controls src={rxResult.tts_audio_hi} className="h-8 flex-1" />
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Offline OCR vs Online Verification Comparison */}
+              {rxResult.offline_vs_online_comparison && (
+                <div className="grid gap-4 md:grid-cols-2">
+                  <div className="glass-card rounded-2xl p-4 space-y-2">
+                    <div className="text-xs font-bold uppercase text-slate-500">
+                      Offline Model ({rxResult.offline_vs_online_comparison.offline_ocr_engine})
+                    </div>
+                    <div className="font-mono text-xs text-slate-700 bg-slate-50 p-2.5 rounded-lg max-h-28 overflow-y-auto">
+                      {rxResult.raw_text}
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {rxResult.offline_vs_online_comparison.offline_extracted_salts?.map((s, i) => (
+                        <span key={i} className="rounded-full bg-teal-100 px-2.5 py-0.5 text-xs font-bold text-teal-800">{s}</span>
+                      ))}
+                    </div>
+                  </div>
+
+                  <div className="glass-card rounded-2xl p-4 space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold uppercase text-slate-500">
+                        Online Model ({rxResult.offline_vs_online_comparison.online_engine})
+                      </span>
+                      <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${rxResult.offline_vs_online_comparison.online_reachable ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-700"}`}>
+                        {rxResult.offline_vs_online_comparison.online_reachable ? "Online Verified" : "Local Fallback"}
+                      </span>
+                    </div>
+                    <div className="space-y-1.5 text-xs">
+                      {rxResult.offline_vs_online_comparison.online_verified_salts?.map((v, i) => (
+                        <div key={i} className="rounded-lg bg-slate-50 p-2">
+                          <strong>{v.salt}</strong> (RxCUI: {v.rxnorm_cui})
+                          <div className="text-[11px] text-slate-600">{v.online_indication}</div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* DDI Alerts */}
+              {rxResult.ddi_alerts?.map((a, i) => (
+                <div key={i} className="rounded-2xl border-2 border-rose-500 bg-rose-50 p-4 text-xs text-rose-900">
+                  <strong className="text-rose-700">{a.severity} DDI: {a.salts.join(" + ")}</strong> — {lang === "hi" ? a.mechanism_hi : a.mechanism_en}
                 </div>
               ))}
-              {rxResult.lab_findings?.map((lf, i) => (
-                <div key={i} className="rounded-xl bg-white p-3 border border-slate-200 text-xs flex justify-between">
-                  <span>{lf.display_name}: <strong>{lf.value} {lf.unit}</strong></span>
-                  <span className="font-bold text-rose-600">{lf.status}</span>
+
+              {/* Schedules & Lab Findings */}
+              <div className="grid gap-4 md:grid-cols-2">
+                <div className="glass-card rounded-2xl p-4 space-y-2">
+                  <h3 className="text-xs font-bold uppercase text-slate-500">Daily Pill Schedule</h3>
+                  {rxResult.medication_schedules?.map((m, i) => (
+                    <div key={i} className="rounded-xl bg-white p-3 border border-slate-200 text-xs">
+                      <div className="font-mono text-[11px] text-slate-400">{m.raw_line}</div>
+                      <div className="font-bold text-teal-800 mt-1">{lang === "hi" ? m.instruction_hi : m.instruction_en}</div>
+                    </div>
+                  ))}
                 </div>
-              ))}
+                <div className="glass-card rounded-2xl p-4 space-y-2">
+                  <h3 className="text-xs font-bold uppercase text-slate-500">Lab Report Analysis</h3>
+                  {rxResult.lab_findings?.map((lf, i) => (
+                    <div key={i} className="rounded-xl bg-white p-3 border border-slate-200 text-xs space-y-1">
+                      <div className="flex justify-between">
+                        <span>{lf.display_name}: <strong>{lf.value} {lf.unit}</strong></span>
+                        <span className="font-bold text-rose-600">{lf.status}</span>
+                      </div>
+                      <div className="text-[11px] text-slate-600">{lang === "hi" ? lf.meaning_hi : lf.meaning_en}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
             </div>
           )}
         </div>

@@ -10,12 +10,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from app.clinical_engine import (
+    build_doctor_like_summary,
     check_drug_interactions,
     find_nearby_jan_aushadhi,
     get_db,
     lookup_medicine_and_generics,
     parse_prescription_and_labs,
     synthesize_tts_base64,
+    verify_salts_online_rxnorm_openfda,
 )
 from app.ocr_ner import extract_pharma_entities, reload_ner_model, run_ocr
 from app.preprocessor import preprocess_strip_dual, preprocess_strip_image
@@ -104,9 +106,13 @@ async def scan_medicine(
     if include_tts and match_res.get("matched"):
         salt_info = match_res["salt_info"]
         savings = match_res.get("savings_percent", 0)
-        summary_hi = f"{salt_info['canonical_name']}. {salt_info['purpose_hi']}"
+        summary_hi = (
+            f"यह दवा {salt_info['canonical_name']} है। "
+            f"इसका उपयोग: {salt_info['purpose_hi']} "
+            f"सामान्य दुष्प्रभाव: {salt_info['side_effects_hi']} "
+        )
         if savings > 0:
-            summary_hi += f" जन औषधि विकल्प से आप {savings}% तक बचा सकते हैं।"
+            summary_hi += f"जन औषधि या जेनेरिक विकल्प अपनाकर आप {savings}% तक पैसे बचा सकते हैं।"
         tts_hi = synthesize_tts_base64(summary_hi, lang="hi")
 
     return {
@@ -127,18 +133,19 @@ async def scan_prescription(
     include_tts: bool = Form(True),
 ):
     raw_text = (prescription_text or "").strip()
+    ocr_lines: list[str] = []
     if file is not None:
         img_bytes = await file.read()
-        preprocessed = preprocess_strip_image(img_bytes)
-        detected_text, lines = run_ocr(preprocessed)
-        if lines:
-            raw_text = f"{raw_text}\n" + "\n".join(lines) if raw_text else "\n".join(lines)
+        enhanced, orig = preprocess_strip_dual(img_bytes)
+        detected_text, ocr_lines = run_ocr(enhanced, fallback_img=orig)
+        if ocr_lines:
+            raw_text = f"{raw_text}\n" + "\n".join(ocr_lines) if raw_text else "\n".join(ocr_lines)
 
     if not raw_text:
         raise HTTPException(status_code=400, detail="Provide a prescription image or prescription_text.")
 
     parsed = parse_prescription_and_labs(raw_text)
-    extracted = extract_pharma_entities(raw_text)
+    extracted = extract_pharma_entities(raw_text, ocr_lines=ocr_lines)
 
     try:
         cabinet_salts = json.loads(active_cabinet_salts or "[]")
@@ -146,22 +153,31 @@ async def scan_prescription(
         cabinet_salts = []
 
     ddi_alerts = check_drug_interactions(cabinet_salts, extracted["salts"])
+    online_verification = await verify_salts_online_rxnorm_openfda(extracted["salts"])
+    doctor_summary = build_doctor_like_summary(
+        extracted["salts"], parsed["medication_schedules"], parsed["lab_findings"], ddi_alerts
+    )
 
     tts_hi = None
     if include_tts:
-        parts = [m["instruction_hi"] for m in parsed["medication_schedules"][:3]]
-        for lf in parsed["lab_findings"][:2]:
-            if lf["status"] != "NORMAL":
-                parts.append(f"{lf['marker']} {lf['value']} {lf['unit']}: {lf['meaning_hi']}")
-        if parts:
-            tts_hi = synthesize_tts_base64(" ".join(parts), lang="hi")
+        parts = [doctor_summary["hi"]] + [m["instruction_hi"] for m in parsed["medication_schedules"][:2]]
+        tts_hi = synthesize_tts_base64(" ".join(parts), lang="hi")
 
     return {
         "raw_text": raw_text,
+        "ocr_lines": ocr_lines,
         "detected_salts": extracted["salts"],
         "medication_schedules": parsed["medication_schedules"],
         "lab_findings": parsed["lab_findings"],
         "ddi_alerts": ddi_alerts,
+        "offline_vs_online_comparison": {
+            "offline_ocr_engine": "PP-OCRv4 (ONNX) + 12,829-Salt Clinical NER",
+            "offline_extracted_salts": extracted["salts"],
+            "online_engine": "NIH RxNorm + OpenFDA Drug Label API",
+            "online_reachable": online_verification["online_reachable"],
+            "online_verified_salts": online_verification["verified_salts"],
+        },
+        "doctor_summary": doctor_summary,
         "tts_audio_hi": tts_hi,
     }
 
