@@ -22,6 +22,7 @@ from app.clinical_engine import (
     verify_salts_online_rxnorm_openfda,
 )
 from app.ocr_ner import extract_pharma_entities, reload_ner_model, run_ocr
+from app.offline_slm import offline_slm
 from app.preprocessor import preprocess_strip_dual, preprocess_strip_image
 
 app = FastAPI(
@@ -112,41 +113,22 @@ async def scan_medicine(
     if match_res.get("matched"):
         salt_info = match_res["salt_info"]
         savings = match_res.get("savings_percent", 0)
-        usages = salt_info.get("purpose_multilingual", {})
-        use_en = usages.get("en", salt_info["purpose_en"])
-        use_hi = usages.get("hi", salt_info["purpose_hi"])
-        use_sel = usages.get(lang, use_en)
-
-        transcript_en = (
-            f"Medicine: {salt_info['canonical_name']}. "
-            f"Treatment / Use: {use_en} "
-            f"Side effects: {salt_info['side_effects_en']}"
+        voice_transcript = offline_slm.generate_professional_voice_script(
+            canonical_name=salt_info["canonical_name"],
+            lang=lang,
+            savings_pct=savings,
+            is_nti=bool(salt_info.get("is_nti")),
+            side_effects_en=salt_info.get("side_effects_en", ""),
+            side_effects_hi=salt_info.get("side_effects_hi", ""),
         )
-        if savings > 0:
-            transcript_en += f" You can save up to {savings}% with a Jan Aushadhi generic."
-
-        transcript_hi = (
-            f"यह दवा {salt_info['canonical_name']} है। "
-            f"किस इलाज में काम आती है: {use_hi} "
-            f"सामान्य दुष्प्रभाव: {salt_info['side_effects_hi']}"
-        )
-        if savings > 0:
-            transcript_hi += f" जन औषधि विकल्प से आप {savings}% तक बचा सकते हैं।"
-
-        transcript_sel = f"{salt_info['canonical_name']}: {use_sel}" if lang not in ("en", "hi") else (
-            transcript_hi if lang == "hi" else transcript_en
-        )
-
-        voice_transcript = {
-            "en": transcript_en,
-            "hi": transcript_hi,
-            "selected_lang": lang,
-            "selected_text": transcript_sel,
-        }
 
         if include_tts:
-            target_text = transcript_hi if lang == "hi" else (transcript_en if lang == "en" else transcript_sel)
-            tts_selected = await synthesize_tts_fast(target_text, lang=lang, timeout_s=3.5)
+            target_text = (
+                voice_transcript["hi"]
+                if lang == "hi"
+                else (voice_transcript["en"] if lang == "en" else voice_transcript["selected_text"])
+            )
+            tts_selected = await synthesize_tts_fast(target_text, lang=lang, timeout_s=8.0)
             if lang == "hi":
                 tts_hi = tts_selected
             elif lang == "en":

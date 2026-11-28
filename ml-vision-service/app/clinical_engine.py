@@ -20,10 +20,12 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote_plus
 
+import edge_tts
 import httpx
 from gtts import gTTS
 
 from app.clinical_knowledge import SUPPORTED_LANGUAGES, infer_clinical_usage
+from app.offline_slm import NEURAL_VOICES, offline_slm
 
 DB_PATH = Path(__file__).resolve().parent.parent / "models" / "medicines.db"
 
@@ -477,9 +479,26 @@ def synthesize_tts_base64(text: str, lang: str = "hi") -> str | None:
         return None
 
 
-async def synthesize_tts_fast(text: str, lang: str = "hi", timeout_s: float = 3.0) -> str | None:
+async def synthesize_neural_tts(text: str, lang: str = "hi") -> str | None:
+    """Studio-quality Neural TTS via Microsoft Edge Neural Voices (with gTTS fallback)."""
+    voice = NEURAL_VOICES.get(lang, "en-IN-NeerjaNeural")
     try:
-        return await asyncio.wait_for(asyncio.to_thread(synthesize_tts_base64, text, lang), timeout=timeout_s)
+        comm = edge_tts.Communicate(text[:750], voice)
+        audio_bytes = bytearray()
+        async for chunk in comm.stream():
+            if chunk["type"] == "audio":
+                audio_bytes.extend(chunk["data"])
+        if audio_bytes:
+            b64 = base64.b64encode(bytes(audio_bytes)).decode("ascii")
+            return f"data:audio/mp3;base64,{b64}"
+    except Exception:
+        pass
+    return await asyncio.to_thread(synthesize_tts_base64, text, lang)
+
+
+async def synthesize_tts_fast(text: str, lang: str = "hi", timeout_s: float = 5.0) -> str | None:
+    try:
+        return await asyncio.wait_for(synthesize_neural_tts(text, lang), timeout=timeout_s)
     except Exception:
         return None
 
@@ -500,7 +519,7 @@ async def answer_clinical_question(
     cur = conn.cursor()
 
     # Extract potential medicine/salt tokens from question (skip common English question words)
-    q_stopwords = {"what", "which", "when", "where", "used", "this", "that", "safe", "with", "take", "does", "mean", "medicine", "tablet", "tell", "about", "for", "from", "have", "please", "explain"}
+    q_stopwords = {"what", "which", "when", "where", "used", "this", "that", "safe", "with", "take", "does", "mean", "medicine", "tablet", "tell", "about", "for", "from", "have", "please", "explain", "help", "helps"}
     words = [
         w.strip("?,!.")
         for w in q.split()
@@ -571,16 +590,21 @@ async def answer_clinical_question(
         if ddi_alerts:
             ans_local += f" ⚠️ {ddi_alerts[0]['mechanism_hi']}"
     else:
-        ans_en = (
-            "I can help you check any medicine's treatment use, Jan Aushadhi generic price, dosage schedule (like 1-0-1, BD, SOS), "
-            "or drug interactions. Try asking: 'What is Telma 40 used for?' or 'Is Ibuprofen safe with Warfarin?'"
-        )
-        ans_local = (
-            "मैं किसी भी दवा के उपयोग, जन औषधि कीमत, खुराक (1-0-1, BD, SOS) या दवाओं के टकराव की जानकारी दे सकता हूँ। "
-            "उदाहरण: 'Telma 40 किस काम आती है?'"
-            if lang == "hi"
-            else ans_en
-        )
+        sem = offline_slm.semantic_symptom_or_drug_lookup(q)
+        if sem:
+            ans_en = f"Offline Clinical SLM Guidance: {sem['en']} Consult a doctor or scan your medicine strip to compare safe generic options."
+            ans_local = f"{sem.get(lang, sem['en'])}"
+        else:
+            ans_en = (
+                "I can help you check any medicine's treatment use, Jan Aushadhi generic price, dosage schedule (like 1-0-1, BD, SOS), "
+                "or drug interactions. Try asking: 'What is Telma 40 used for?' or 'Is Ibuprofen safe with Warfarin?'"
+            )
+            ans_local = (
+                "मैं किसी भी दवा के उपयोग, जन औषधि कीमत, खुराक (1-0-1, BD, SOS) या दवाओं के टकराव की जानकारी दे सकता हूँ। "
+                "उदाहरण: 'Telma 40 किस काम आती है?'"
+                if lang == "hi"
+                else ans_en
+            )
 
     audio = await synthesize_tts_fast(ans_local if lang != "en" else ans_en, lang=lang, timeout_s=3.0)
     return {
