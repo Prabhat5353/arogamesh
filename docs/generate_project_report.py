@@ -339,151 +339,259 @@ def make_architecture_diagram():
     plt.close(fig)
 
 
+def make_class_diagram():
+    fig, ax = plt.subplots(figsize=(12, 7.5), dpi=300)
+    ax.set_xlim(0, 1)
+    ax.set_ylim(0, 1)
+    ax.axis("off")
+    ax.set_title("Medicap — UML Class Diagram", fontsize=14, fontweight="bold", color=NAVY, pad=12)
+
+    classes = [
+        (0.38, 0.72, 0.24, 0.22, "User (Base)", "+id: String\n+role: RoleEnum\n+name: String\n+email: String\n+verifyPin(): Boolean"),
+        (0.05, 0.40, 0.25, 0.22, "Patient : User", "+bloodGroup: String\n+allergies: List\n+qrToken: String\n+saveMedicalRecord()\n+updateAesVault()"),
+        (0.38, 0.40, 0.24, 0.22, "Doctor : User", "+nmcRegId: String\n+hospital: String\n+signingPrivateKey: PEM\n+issueSignedRx()\n+executeBreakGlass()"),
+        (0.71, 0.40, 0.25, 0.22, "AshaWorker : User", "+phcCenter: String\n+villageCluster: String\n+logVillageTriage()\n+syncCrdtDeltas()"),
+        (0.05, 0.08, 0.25, 0.22, "ClinicalVisionEngine", "+preprocessGlare()\n+runPpOcrV4()\n+match257kDb()\n+checkDdi1639()\n+synthesizeNeuralTts()"),
+        (0.38, 0.08, 0.24, 0.22, "BreakGlassVault", "+patientId: String\n+aesCiphertext: Blob\n+issue30MinToken()\n+appendSha256Audit()\n+verifyAuditChain()"),
+        (0.71, 0.08, 0.25, 0.22, "CrdtSyncEngine", "+vectorClock: Map\n+hlcTimestamp: Long\n+compareClocks()\n+mergeDeltas()"),
+    ]
+    for x, y, w, h, title, body in classes:
+        _box(ax, x, y + h - 0.05, w, 0.05, title, fc=NAVY, ec=NAVY, tc="white", fs=8.5)
+        _box(ax, x, y, w, h - 0.05, body, fc="white", ec=NAVY, tc=NAVY, fs=7.5, bold=False)
+
+    # Inheritance & associations
+    _arrow(ax, 0.17, 0.62, 0.44, 0.72, TEAL)
+    _arrow(ax, 0.50, 0.62, 0.50, 0.72, TEAL)
+    _arrow(ax, 0.83, 0.62, 0.56, 0.72, TEAL)
+    _arrow(ax, 0.17, 0.40, 0.17, 0.30, SLATE)
+    _arrow(ax, 0.50, 0.40, 0.50, 0.30, CRIMSON)
+    _arrow(ax, 0.83, 0.40, 0.83, 0.30, SLATE)
+
+    fig.tight_layout()
+    fig.savefig(DIAG_DIR / "06_class_diagram.png", dpi=300)
+    plt.close(fig)
+
+
 def build_docx_report():
     doc = Document()
 
-    # Title Page
-    p = doc.add_paragraph()
-    p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    p.paragraph_format.space_before = Pt(72)
-    r = p.add_run("MAJOR PROJECT REPORT\n\n")
-    r.bold = True
-    r.font.size = Pt(16)
-    r.font.color.rgb = RGBColor(0x5C, 0x69, 0x7B)
-
-    p2 = doc.add_paragraph()
-    p2.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    r2 = p2.add_run("MEDICAP (ArogyaMesh)\n")
-    r2.bold = True
-    r2.font.size = Pt(28)
-    r2.font.color.rgb = RGBColor(0x1D, 0x86, 0x8B)
-
-    p3 = doc.add_paragraph()
-    p3.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    r3 = p3.add_run(
-        "An Offline-First, Zero-Trust Clinical Intelligence, Generic Medicine Price Optimizer,\n"
-        "Vernacular Prescription De-Jargoner & Rural P2P Health Mesh Platform\n\n"
-    )
-    r3.font.size = Pt(13)
-    r3.font.color.rgb = RGBColor(0x12, 0x2B, 0x41)
-
-    p4 = doc.add_paragraph()
-    p4.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    p4.paragraph_format.space_before = Pt(36)
-    r4 = p4.add_run(
-        "Submitted by: Prabhat\n"
-        "Platforms: Progressive Web App (React 18 + Tailwind), Native Android App (Kotlin + Jetpack Compose),\n"
-        "FastAPI ML Vision Engine & Node.js Zero-Trust API Gateway\n"
-        "Date: November 2026"
-    )
-    r4.font.size = Pt(11)
-    doc.add_page_break()
+    def add_centered(text, size=12, bold=False, color=NAVY, space_before=0, space_after=6):
+        p = doc.add_paragraph()
+        p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+        p.paragraph_format.space_before = Pt(space_before)
+        p.paragraph_format.space_after = Pt(space_after)
+        r = p.add_run(text)
+        r.bold = bold
+        r.font.size = Pt(size)
+        hx = color.lstrip("#")
+        r.font.color.rgb = RGBColor(int(hx[0:2], 16), int(hx[2:4], 16), int(hx[4:6], 16))
+        return p
 
     def add_heading(text, level=1):
         h = doc.add_heading(text, level=level)
         for run in h.runs:
             run.font.color.rgb = RGBColor(0x12, 0x2B, 0x41) if level == 1 else RGBColor(0x1D, 0x86, 0x8B)
 
-    # 1. Abstract
-    add_heading("1. Abstract", 1)
-    doc.add_paragraph(
-        "Medicap (internally architected as ArogyaMesh) is a production-grade, offline-first, zero-trust healthcare "
-        "intelligence platform designed to solve four critical challenges in Indian healthcare: (1) medicine price "
-        "exploitation caused by lack of chemical salt awareness, (2) dangerous drug-drug interactions (DDIs) and cryptic "
-        "prescription/lab terminology, (3) rural clinic connectivity blackouts, and (4) emergency room (ER) blindness "
-        "for unconscious patients versus medical privacy. Combining OpenCV glare suppression, PP-OCRv4 optical character "
-        "recognition, a custom spaCy Pharmaceutical NER model, an Offline Clinical Small Language Model (SLM), and a "
-        "257,153-medicine SQLite database, Medicap delivers deterministic Jan Aushadhi & online price comparisons, "
-        "6-language neural voice guidance, CRDT peer-to-peer triage synchronization, and AES-256-GCM Break-Glass "
-        "emergency access across both Web PWA and Native Android."
+    # ==================== 1. COVER / TITLE PAGE (RGPV / SISTec-R) ====================
+    add_centered('“Medicap: Offline-First Clinical Intelligence & Zero-Trust Health Mesh”', size=18, bold=True, color=TEAL, space_before=24)
+    add_centered("A Major Project Report", size=14, bold=True, color=NAVY, space_before=8)
+    add_centered(
+        "Submitted in Partial Fulfillment of requirements for the Award of Degree of\n"
+        "Bachelor of Technology in Computer Science & Engineering\nSubmitted to",
+        size=11, color=SLATE, space_before=8,
     )
+    add_centered("RAJIV GANDHI PROUDYOGIKI VISHWAVIDYALAYA, BHOPAL (M.P.)", size=14, bold=True, color=NAVY, space_before=16)
+    add_centered("Submitted By", size=11, bold=True, color=SLATE, space_before=18)
+    add_centered("Prabhat Kurmi (0537CS231083)", size=13, bold=True, color=NAVY, space_before=4)
+    add_centered("Under the guidance of\nProf. Tanushree Dholpuriya\nAs per Allotted by College", size=11, color=SLATE, space_before=14)
+    add_centered(
+        "DEPARTMENT OF COMPUTER SCIENCE & ENGINEERING\n"
+        "SAGAR INSTITUTE OF SCIENCE, TECHNOLOGY & RESEARCH (SISTec-R), BHOPAL\n"
+        "Session: Nov 2026",
+        size=12, bold=True, color=NAVY, space_before=28,
+    )
+    doc.add_page_break()
 
-    # 2. Problem Statement & Objectives
-    add_heading("2. Problem Statement & Objectives", 1)
+    # ==================== 2. CERTIFICATE ====================
+    add_centered("SAGAR INSTITUTE OF SCIENCE, TECHNOLOGY & RESEARCH, BHOPAL", size=13, bold=True, color=NAVY, space_before=12)
+    add_centered("Department of Computer Science & Engineering", size=11, bold=True, color=TEAL)
+    add_centered("CERTIFICATE", size=16, bold=True, color=NAVY, space_before=18, space_after=18)
     doc.add_paragraph(
-        "Patients routinely purchase expensive branded medicines without realizing that identical generic equivalents "
-        "(such as PMBJP Jan Aushadhi formulations) cost 50%–85% less. Simultaneously, switching between Immediate Release "
-        "(IR) and Sustained Release (SR/ER) tablets or Narrow Therapeutic Index (NTI) drugs without clinical guardrails "
-        "poses severe safety risks. Furthermore, elderly and rural patients struggle with English abbreviations (1-0-1, BD, "
-        "HS, SOS) and abnormal lab markers (HbA1c, CBC, TSH)."
+        'This is to certify that the Major Project entitled “Medicap: Offline-First Clinical Intelligence & Zero-Trust Health Mesh” '
+        'submitted to Rajiv Gandhi Proudyogiki Vishwavidyalaya, Bhopal (M.P.) by Prabhat Kurmi (Enroll No: 0537CS231083), '
+        'is a partial fulfillment of the requirement for the award of degree of Bachelor of Technology in Computer Science & Engineering. '
+        'The matter embodied is the actual work done under my supervision.'
     )
+    t_cert = doc.add_table(rows=2, cols=3)
+    t_cert.rows[0].cells[0].text = "\n\nProf. Tanushree Dholpuriya\n(Guide)"
+    t_cert.rows[0].cells[1].text = "\n\nProf. Ajit Kumar Shrivastava\n(HOD, CSE)"
+    t_cert.rows[0].cells[2].text = "\n\nDr. Jyoti Deshmukh\n(Principal)"
+    doc.add_page_break()
+
+    # ==================== 3. APPROVAL CERTIFICATE ====================
+    add_centered("SAGAR INSTITUTE OF SCIENCE, TECHNOLOGY & RESEARCH, BHOPAL", size=13, bold=True, color=NAVY, space_before=12)
+    add_centered("Department of Computer Science & Engineering", size=11, bold=True, color=TEAL)
+    add_centered("APPROVAL CERTIFICATE", size=16, bold=True, color=NAVY, space_before=18, space_after=18)
+    doc.add_paragraph(
+        'This Major project work entitled “Medicap: Offline-First Clinical Intelligence & Zero-Trust Health Mesh” '
+        'being submitted by Prabhat Kurmi (Roll No.: 0537CS231083) is approved for the award of degree of '
+        'Bachelor of Technology in Computer Science and Engineering.'
+    )
+    t_app = doc.add_table(rows=1, cols=2)
+    t_app.rows[0].cells[0].text = "\n\nInternal Examiner\nDate:"
+    t_app.rows[0].cells[1].text = "\n\nExternal Examiner\nDate:"
+    doc.add_page_break()
+
+    # ==================== 4. CANDIDATE DECLARATION ====================
+    add_centered("SAGAR INSTITUTE OF SCIENCE, TECHNOLOGY & RESEARCH, BHOPAL", size=13, bold=True, color=NAVY, space_before=12)
+    add_centered("Department of Computer Science & Engineering", size=11, bold=True, color=TEAL)
+    add_centered("CANDIDATE DECLARATION", size=16, bold=True, color=NAVY, space_before=18, space_after=18)
+    doc.add_paragraph(
+        'I, Prabhat Kurmi (Roll No.: 0537CS231083), student of Bachelor of Technology in Computer Science & Engineering, '
+        'Sagar Institute of Science, Technology & Research, Bhopal (M.P.), hereby declare that the work presented in this '
+        'Major Project “Medicap” is the outcome of my own work, is bonafide and correct to the best of my knowledge and '
+        'has been carried out taking care of Engineering Ethics. The work presented does not infringe any patented work '
+        'and has not been submitted to any other university for the award of any degree.'
+    )
+    doc.add_paragraph("\nDate:\nPrabhat Kurmi (0537CS231083)")
+    doc.add_page_break()
+
+    # ==================== 5. ACKNOWLEDGEMENT ====================
+    add_centered("ACKNOWLEDGEMENT", size=16, bold=True, color=NAVY, space_before=12, space_after=16)
+    doc.add_paragraph(
+        "This project work is the result of guidance and support of various people at SISTec-R without whom all our effort "
+        "would have been directionless. We express our ardent gratitude to our guide, Prof. Tanushree Dholpuriya, Department "
+        "of Computer Science & Engineering, SISTec-R Bhopal, and Prof. Ajit Kumar Shrivastava, HOD, CSE, SISTec-R Bhopal, "
+        "for their constant encouragement. We also express heartfelt gratitude to Principal Dr. Jyoti Deshmukh for valuable "
+        "suggestions and resources, and to our parents for their unwavering support."
+    )
+    doc.add_paragraph("\nPrabhat Kurmi (0537CS231083)")
+    doc.add_page_break()
+
+    # ==================== CHAPTER 1: INTRODUCTION ====================
+    add_heading("CHAPTER 1: INTRODUCTION", 1)
+    add_heading("1.1 Project Overview", 2)
+    doc.add_paragraph(
+        "Medicap (system architecture code-named ArogyaMesh) is an offline-first, zero-trust clinical intelligence, "
+        "generic medicine optimizer, and vernacular prescription platform built across Web PWA (React 18 + Tailwind), "
+        "Native Android (Kotlin + Jetpack Compose APK), FastAPI ML Vision Engine, and Node.js API Gateway."
+    )
+    add_heading("1.2 Problem Statement", 2)
+    doc.add_paragraph(
+        "Indian patients face four critical healthcare challenges: (1) medicine price exploitation due to lack of chemical "
+        "salt awareness versus 50%–85% cheaper Jan Aushadhi generics; (2) dangerous drug-drug interactions (DDIs) and "
+        "confusing English medical abbreviations (1-0-1, BD, HS, SOS) and lab reports; (3) rural clinic connectivity "
+        "blackouts causing triage data loss; and (4) emergency room (ER) blindness for unconscious patients versus privacy."
+    )
+    add_heading("1.3 Objectives & Core Motivation", 2)
     for obj in [
-        "Extract active chemical salts, strengths, and release profiles from shiny aluminum blister packs using OpenCV + PP-OCRv4 + Custom Pharma NER.",
-        "Match scanned medicines deterministically across 257,153+ Indian medicines and 3,152+ Jan Aushadhi generics with strict release-type locking and NTI warnings.",
-        "Provide online price comparison & direct buy links across Jan Aushadhi, Tata 1mg, PharmEasy, Flipkart Health+, and Amazon Pharmacy.",
-        "Translate prescriptions and lab reports into 6 languages (English, Hindi, Bengali, Tamil, Marathi, Telugu) with Neural Voice TTS and an Offline Clinical SLM.",
-        "Enable zero-internet rural triage syncing via CRDT Vector Clocks & Android Nearby Connections, and protect emergency patient data via AES-256-GCM Break-Glass 30-minute tokens.",
+        "Extract active chemical salts, strengths, and release profiles (IR vs SR/ER) from shiny blister packs using OpenCV + PP-OCRv4 + Custom spaCy NER.",
+        "Match deterministically across 257,153+ Indian medicines and 3,152+ Jan Aushadhi generics with NTI guardrails and online price comparison (1mg, PharmEasy, Flipkart Health+, Amazon Pharmacy).",
+        "Provide 6-language Neural Voice explanations (EN, HI, BN, TA, MR, TE) with toggleable transcripts and an Offline Clinical SLM.",
+        "Enable offline-first rural triage via CRDT Vector Clocks & Android Nearby Connections P2P mesh, plus AES-256-GCM 30-minute Break-Glass emergency vaults.",
     ]:
         doc.add_paragraph(obj, style="List Bullet")
-
-    # 3. SDLC - Waterfall Model
-    add_heading("3. Software Development Life Cycle (Waterfall Model)", 1)
+    add_heading("1.4 Applications", 2)
     doc.add_paragraph(
-        "Medicap was engineered following a structured 6-stage Waterfall SDLC methodology, ensuring each architectural "
-        "layer—from clinical requirements and zero-trust cryptography to dataset ingestion, full-stack implementation, "
-        "and end-to-end verification—was validated before progressing to the next stage."
+        "Designed for Patients & Families, Emergency Room (ER) Trauma Doctors, Rural ASHA Health Workers, and Primary Health Centers (PHCs)."
     )
-    doc.add_picture(str(DIAG_DIR / "04_waterfall_model.png"), width=Inches(6.3))
 
-    # 4. System Architecture
-    add_heading("4. System Architecture & Technology Stack", 1)
-    doc.add_paragraph(
-        "The platform uses a decoupled 4-tier architecture: (1) React 18 + Tailwind PWA & Kotlin Jetpack Compose Android APK "
-        "with local IndexedDB/Room persistence; (2) Node.js Express Zero-Trust API Gateway (:4000) enforcing JWT/RBAC, "
-        "AES-256-GCM Break-Glass vaults, SHA-256 hash-chained audit logs, and CRDT vector-clock sync; (3) FastAPI ML "
-        "Vision Engine (:8000) running OpenCV, PP-OCRv4 ONNX, spaCy NER, Offline Clinical SLM, and Edge-TTS; and "
-        "(4) Normalized 49.45 MB SQLite database (medicines.db) enriched with NIH RxNorm, OpenFDA, and OpenStreetMap Overpass."
-    )
-    doc.add_picture(str(DIAG_DIR / "05_system_architecture.png"), width=Inches(6.3))
+    # ==================== CHAPTER 2: REQUIREMENT ANALYSIS ====================
+    add_heading("CHAPTER 2: REQUIREMENT ANALYSIS", 1)
+    add_heading("2.1 Team Responsibility Matrix", 2)
+    t_team = doc.add_table(rows=4, cols=4)
+    for idx, hdr in enumerate(["S.No.", "Name", "Role", "Responsibilities"]):
+        t_team.rows[0].cells[idx].text = hdr
+    rows_team = [
+        ("1", "Prabhat Kurmi", "Full-Stack & AI Lead", "FastAPI Vision, PP-OCRv4, spaCy NER, Offline SLM, React PWA & Android APK"),
+        ("2", "Prabhat Kurmi", "Database & Security Architect", "257k+ SQLite medicines.db, 1,639 DDI Rules, AES-256-GCM Break-Glass & SHA-256 Audit"),
+        ("3", "Prabhat Kurmi", "P2P Sync & Testing", "CRDT Vector-Clock Sync, Nearby Connections P2P, E2E Verification & Documentation"),
+    ]
+    for r_i, row_vals in enumerate(rows_team, start=1):
+        for c_i, val in enumerate(row_vals):
+            t_team.rows[r_i].cells[c_i].text = val
 
-    # 5. UML & Database Diagrams
-    add_heading("5. System Design Diagrams", 1)
-    add_heading("5.1 Use Case Diagram", 2)
-    doc.add_paragraph(
-        "Illustrates role-based interactions for Patients/Families, Verified ER Doctors, ASHA Rural Health Workers, "
-        "and external clinical APIs."
-    )
-    doc.add_picture(str(DIAG_DIR / "01_use_case_diagram.png"), width=Inches(6.3))
+    add_heading("2.2 Gantt Chart (12-Week Execution)", 2)
+    t_gantt = doc.add_table(rows=6, cols=5)
+    for idx, hdr in enumerate(["Phase", "Weeks 1-3", "Weeks 4-6", "Weeks 7-9", "Weeks 10-12"]):
+        t_gantt.rows[0].cells[idx].text = hdr
+    g_rows = [
+        ("Planning & Requirements", "████", "", "", ""),
+        ("Architecture & Canva UI", "██", "████", "", ""),
+        ("257k DB & ML Training", "", "████", "██", ""),
+        ("Web PWA & Android APK", "", "", "████", "██"),
+        ("E2E Testing & Report", "", "", "", "████"),
+    ]
+    for r_i, row_vals in enumerate(g_rows, start=1):
+        for c_i, val in enumerate(row_vals):
+            t_gantt.rows[r_i].cells[c_i].text = val
 
-    add_heading("5.2 Entity-Relationship (ER) Diagram", 2)
+    add_heading("2.3 Functional & Non-Functional Requirements", 2)
+    for req in [
+        "Patient Console: Strip OCR scanner (Camera + Gallery), Lab/Rx reader, Family Cabinet, Monthly Savings Analytics, Shareable Treatment UID & QR, Govt Schemes.",
+        "ER Doctor Console: Verified NMC login, 30-Minute Break-Glass QR scanner, Patient UID History lookup, Ed25519 Signed Prescription Builder with live DDI alerts, SHA-256 Audit Explorer.",
+        "ASHA Worker Console: Offline village patient triage queue and Nearby Connections P2P CRDT delta synchronization.",
+        "Non-Functional: Zero-Trust JWT + RBAC (401/403), AES-256-GCM client encryption, <8 GB RAM footprint, offline PWA Service Worker + Room SQLite.",
+    ]:
+        doc.add_paragraph(req, style="List Bullet")
+
+    # ==================== CHAPTER 3: DESIGNING & METHODOLOGY ====================
+    add_heading("CHAPTER 3: DESIGNING & METHODOLOGY", 1)
+    add_heading("3.1 Waterfall SDLC Methodology", 2)
+    doc.add_paragraph("Medicap follows the 6-phase Waterfall SDLC model for deterministic clinical safety and verification.")
+    doc.add_picture(str(DIAG_DIR / "04_waterfall_model.png"), width=Inches(6.2))
+
+    add_heading("3.2 System Architecture", 2)
+    doc.add_picture(str(DIAG_DIR / "05_system_architecture.png"), width=Inches(6.2))
+
+    add_heading("3.3 Use Case Diagram", 2)
+    doc.add_picture(str(DIAG_DIR / "01_use_case_diagram.png"), width=Inches(6.2))
+
+    add_heading("3.4 UML Class Diagram", 2)
+    doc.add_picture(str(DIAG_DIR / "06_class_diagram.png"), width=Inches(6.2))
+
+    add_heading("3.5 Activity Diagram", 2)
+    doc.add_picture(str(DIAG_DIR / "03_activity_diagram.png"), width=Inches(5.6))
+
+    add_heading("3.6 Database Design (Chen Notation ER Diagram)", 2)
     doc.add_paragraph(
-        "Models multi-role user accounts, family sub-profiles, longitudinal medical records, 12,829 canonical salts, "
-        "257,153 medicines, 1,639 DDI rules, AES-256-GCM emergency vaults, SHA-256 audit ledger, and CRDT triage deltas."
+        "The database schema is modeled in strict Chen Notation with Strong Entities (rectangles), Weak Entities "
+        "(double rectangles), Relationships (diamonds with 1/N/M cardinalities), and Attributes (ovals with underlined PKs)."
     )
     doc.add_picture(str(DIAG_DIR / "02_er_diagram.png"), width=Inches(6.3))
 
-    add_heading("5.3 Activity Diagram", 2)
-    doc.add_paragraph(
-        "Details the end-to-end execution flow from strip/prescription image capture through glare removal, OCR/NER "
-        "extraction, deterministic 257k database matching, DDI/NTI verification, and multilingual voice synthesis."
-    )
-    doc.add_picture(str(DIAG_DIR / "03_activity_diagram.png"), width=Inches(5.8))
-
-    # 6. Implementation & Verification
-    add_heading("6. Implementation, Testing & Results", 1)
-    doc.add_paragraph(
-        "All modules were verified through automated end-to-end integration tests (tests/e2e_verify.py), live API tests, "
-        "Vite production builds, and full Android Gradle APK compilation:"
-    )
-    for res in [
-        "Database Scale: Verified 257,153 medicines, 12,829 canonical salts, 3,152 Jan Aushadhi generics, and 1,639 DDI pairs in medicines.db (49.45 MB).",
-        "OCR & Generic Matching: Verified glare-affected strip PNG scans achieving 56%–88.6% Jan Aushadhi savings with strict IR/SR release-type locking.",
-        "Security & RBAC: Verified JWT + 4-digit PIN authentication, 401/403 role enforcement, Ed25519 signed prescriptions, 30-minute Break-Glass tokens, and SHA-256 audit chain integrity.",
-        "Web PWA & Android APK: Verified React production build (vite build) and compiled native Android APK (app-debug.apk, 18 MB) via Gradle 8.9 and Android SDK API 35.",
+    # ==================== CHAPTER 4: IMPLEMENTATION & RESULTS ====================
+    add_heading("CHAPTER 4: IMPLEMENTATION AND RESULTS ANALYSIS", 1)
+    add_heading("4.1 Technology Used", 2)
+    for tech in [
+        "Frontend Web PWA: React 18, Vite, Tailwind CSS, Leaflet + OpenStreetMap, IndexedDB, PWA Service Worker.",
+        "Native Android App: Kotlin 2.0, Jetpack Compose Material 3, CameraX, Room SQLite, Google Nearby Connections, ZXing QR.",
+        "ML & Vision Backend: Python 3.12, FastAPI, OpenCV, RapidOCR (PP-OCRv4 ONNX), custom spaCy NER, Offline Clinical SLM, Edge-TTS.",
+        "API Gateway & Security: Node.js 20, Express, JWT + bcryptjs, AES-256-GCM, Ed25519, SHA-256 Hash-Chained Audit, CRDT Vector Clocks.",
     ]:
-        doc.add_paragraph(res, style="List Bullet")
+        doc.add_paragraph(tech, style="List Bullet")
 
-    # 7. Conclusion & Future Scope
-    add_heading("7. Conclusion & Future Enhancements", 1)
+    add_heading("4.2 Database & Verification Results", 2)
     doc.add_paragraph(
-        "Medicap demonstrates that clinical-grade AI, vernacular accessibility, offline-first rural resilience, and "
-        "zero-trust patient privacy can coexist in a lightweight stack running within 8 GB RAM. Future enhancements "
-        "include ABDM (Ayushman Bharat Digital Mission) sandbox certification, on-device Piper neural TTS bundling for "
-        "zero-internet audio, and barcode/GS1 DataMatrix strip scanning."
+        "Ingested 257,153 Indian medicines, 12,829 canonical salts, 3,152 Jan Aushadhi generics, and 1,639 DDI rules "
+        "into medicines.db (49.45 MB). All E2E integration tests, RBAC checks, Vite production builds, and Android Gradle "
+        "APK compilation (app-debug.apk, 18 MB) passed cleanly."
+    )
+
+    # ==================== CHAPTER 5: CONCLUSION & FUTURE SCOPE ====================
+    add_heading("CHAPTER 5: CONCLUSION & FUTURE SCOPE", 1)
+    doc.add_paragraph(
+        "Medicap successfully bridges generic medicine price transparency, multilingual clinical guidance, offline-first "
+        "rural triage, and zero-trust emergency medical access in one unified Web and Android platform."
+    )
+    add_heading("5.1 Future Scope", 2)
+    doc.add_paragraph(
+        "Future expansions include ABDM (Ayushman Bharat Digital Mission) sandbox certification, on-device Piper neural TTS "
+        "bundling for zero-internet audio, and GS1 DataMatrix 2D barcode strip scanning."
     )
 
     doc.save(DOCX_PATH)
-    print(f"[OK] Saved Major Project Report DOCX to {DOCX_PATH} ({DOCX_PATH.stat().st_size / 1024:.1f} KB)")
+    print(f"[OK] Saved RGPV/SISTec-R Major Project Report DOCX to {DOCX_PATH} ({DOCX_PATH.stat().st_size / 1024:.1f} KB)")
 
 
 if __name__ == "__main__":
@@ -492,4 +600,5 @@ if __name__ == "__main__":
     make_activity_diagram()
     make_waterfall_diagram()
     make_architecture_diagram()
+    make_class_diagram()
     build_docx_report()
