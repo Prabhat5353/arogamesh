@@ -29,10 +29,10 @@ fun AuthScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Text(
-            text = "ArogyaMesh",
+            text = "Medicap",
             style = MaterialTheme.typography.headlineMedium,
             fontWeight = FontWeight.ExtraBold,
-            color = Color(0xFF0D9488)
+            color = Color(0xFF1D868B)
         )
         Text(
             text = if (isRegister) "Create Multi-Role Account" else "Sign In / Offline 4-Digit PIN",

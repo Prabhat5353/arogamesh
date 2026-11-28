@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "ArogyaMesh"
+rootProject.name = "Medicap"
 include(":app")

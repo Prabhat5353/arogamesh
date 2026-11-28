@@ -102,7 +102,7 @@ export default function AuthPortal({ onAuthenticated }) {
             Zero-Trust Clinical Intelligence • 257,000+ Medicines • Offline CRDT Mesh
           </div>
           <h1 className="text-4xl font-extrabold tracking-tight text-slate-900 sm:text-5xl">
-            ArogyaMesh
+            Medicap
           </h1>
           <p className="text-base text-slate-600 leading-relaxed">
             India&apos;s offline-first generic medicine optimizer, vernacular prescription de-jargoner,
@@ -193,7 +193,7 @@ export default function AuthPortal({ onAuthenticated }) {
                 disabled={loading}
                 className="w-full rounded-xl bg-[#0D9488] py-3 text-sm font-bold text-white hover:bg-[#0F766E]"
               >
-                {loading ? "Authenticating..." : "Sign In to ArogyaMesh"}
+                {loading ? "Authenticating..." : "Sign In to Medicap"}
               </button>
             </form>
           ) : (

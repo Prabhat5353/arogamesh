@@ -70,7 +70,7 @@ fun ArogyaApp(vm: ArogyaViewModel = viewModel()) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("ArogyaMesh (${selectedLang.uppercase()})") },
+                title = { Text("Medicap (${selectedLang.uppercase()})") },
                 actions = {
                     TextButton(onClick = {
                         val langs = listOf("en", "hi", "bn", "ta", "mr", "te")
