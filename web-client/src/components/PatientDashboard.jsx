@@ -93,11 +93,14 @@ export default function PatientDashboard({ user, onUserUpdate, lang, activeNav =
 
   // Strip Scanner
   const [stripFile, setStripFile] = useState(null);
+  const [previewUrl, setPreviewUrl] = useState(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState([]);
   const [scanResult, setScanResult] = useState(null);
   const [scanError, setScanError] = useState("");
   const [scanning, setScanning] = useState(false);
+  const [scanProgress, setScanProgress] = useState(0);
+  const [scanStage, setScanStage] = useState("");
   const [showTranscript, setShowTranscript] = useState(false);
 
   // Webcam
@@ -166,6 +169,10 @@ export default function PatientDashboard({ user, onUserUpdate, lang, activeNav =
   const runScan = async ({ file = null, brand = "", ocr = "" }) => {
     setScanning(true);
     setScanError("");
+    setScanProgress(10);
+    setScanStage(file ? "Uploading medicine strip photo..." : "Querying 257k+ clinical database...");
+
+    let stageTimer = null;
     try {
       const fd = new FormData();
       if (file) fd.append("file", file);
@@ -175,12 +182,58 @@ export default function PatientDashboard({ user, onUserUpdate, lang, activeNav =
       fd.append("lang", lang);
       fd.append("include_tts", "true");
 
-      const res = await fetch(`${ML_API}/api/v1/scan-medicine`, { method: "POST", body: fd });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || "Scan failed");
+      const data = await new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open("POST", `${ML_API}/api/v1/scan-medicine`);
+
+        xhr.upload.onprogress = (ev) => {
+          if (ev.lengthComputable) {
+            const pct = Math.min(35, Math.round((ev.loaded / ev.total) * 35));
+            setScanProgress(pct);
+          }
+        };
+
+        xhr.upload.onload = () => {
+          setScanProgress(45);
+          setScanStage("OpenCV glare removal & PP-OCRv4 text extraction...");
+          stageTimer = setInterval(() => {
+            setScanProgress((p) => {
+              if (p < 70) {
+                setScanStage("Extracting chemical salts & matching 257k+ generics...");
+                return p + 8;
+              }
+              if (p < 92) {
+                setScanStage("Generating neural voice explanation & online prices...");
+                return p + 4;
+              }
+              return p;
+            });
+          }, 500);
+        };
+
+        xhr.onload = () => {
+          if (stageTimer) clearInterval(stageTimer);
+          try {
+            const parsed = JSON.parse(xhr.responseText);
+            if (xhr.status >= 200 && xhr.status < 300) resolve(parsed);
+            else reject(new Error(parsed.detail || `Scan failed (${xhr.status})`));
+          } catch {
+            reject(new Error("Invalid response from OCR server."));
+          }
+        };
+        xhr.onerror = () => {
+          if (stageTimer) clearInterval(stageTimer);
+          reject(new Error("Network error: Could not reach ML Vision Service on port 8000."));
+        };
+        xhr.send(fd);
+      });
+
+      setScanProgress(100);
+      setScanStage("Scan complete!");
       setScanResult(data);
       if (data.nearby_jan_aushadhi_stores?.length) setStores(data.nearby_jan_aushadhi_stores);
     } catch (e) {
+      if (stageTimer) clearInterval(stageTimer);
       setScanError(e.message || "Could not reach OCR service.");
     } finally {
       setScanning(false);
@@ -190,6 +243,7 @@ export default function PatientDashboard({ user, onUserUpdate, lang, activeNav =
   const handleFileChange = (file) => {
     if (!file) return;
     setStripFile(file);
+    setPreviewUrl(URL.createObjectURL(file));
     runScan({ file });
   };
 
@@ -397,12 +451,24 @@ export default function PatientDashboard({ user, onUserUpdate, lang, activeNav =
                   </p>
                 </div>
 
-                {/* Inner Dashed OCR Scanner Card (Matches Canva Screenshot) */}
-                <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+                {/* Inner Dashed OCR Scanner Card (Matches Canva Screenshot + Drag & Drop) */}
+                <div
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    const f = e.dataTransfer?.files?.[0];
+                    if (f) handleFileChange(f);
+                  }}
+                  className="rounded-2xl border-2 border-dashed border-slate-200 hover:border-[#1d868b]/60 bg-white p-5 shadow-sm transition"
+                >
                   <div className="flex flex-col sm:flex-row items-center gap-5">
-                    {/* Document + Blister Pack SVG Illustration */}
-                    <div className="relative flex h-24 w-24 shrink-0 items-center justify-center rounded-xl border border-teal-100 bg-teal-50/40">
-                      <Pill className="h-10 w-10 text-[#1d868b]" />
+                    {/* Uploaded Preview or Blister Pack SVG Illustration */}
+                    <div className="relative flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-teal-100 bg-teal-50/40">
+                      {previewUrl ? (
+                        <img src={previewUrl} alt="Uploaded strip" className="h-full w-full object-cover" />
+                      ) : (
+                        <Pill className="h-10 w-10 text-[#1d868b]" />
+                      )}
                       <span className="absolute top-1.5 left-1.5 h-3 w-3 border-t-2 border-l-2 border-[#1d868b]" />
                       <span className="absolute bottom-1.5 right-1.5 h-3 w-3 border-b-2 border-r-2 border-[#1d868b]" />
                     </div>
@@ -412,7 +478,7 @@ export default function PatientDashboard({ user, onUserUpdate, lang, activeNav =
                         OCR Medicine Strip Scanner
                       </h2>
                       <p className="text-xs text-[#4d4d4d]">
-                        Upload a clear image of your medicine strip and we&apos;ll read the details automatically.
+                        Upload or drag-and-drop a clear image of your medicine strip and we&apos;ll read the details automatically.
                       </p>
                       <div className="flex flex-wrap justify-center sm:justify-start gap-2.5 pt-1">
                         <input
@@ -420,7 +486,11 @@ export default function PatientDashboard({ user, onUserUpdate, lang, activeNav =
                           type="file"
                           accept="image/*"
                           className="hidden"
-                          onChange={(e) => handleFileChange(e.target.files?.[0])}
+                          onChange={(e) => {
+                            const f = e.target.files?.[0];
+                            e.target.value = "";
+                            if (f) handleFileChange(f);
+                          }}
                         />
                         <button
                           onClick={() => fileInputRef.current?.click()}
@@ -503,7 +573,20 @@ export default function PatientDashboard({ user, onUserUpdate, lang, activeNav =
                 </div>
               </div>
             )}
-            {scanning && <div className="mt-3 rounded-xl bg-teal-50 p-3 text-xs font-bold text-[#1d868b]">Scanning strip with OpenCV Glare Removal + PP-OCRv4 + 12,829-Salt NER...</div>}
+            {scanning && (
+              <div className="mt-4 rounded-2xl border border-teal-200 bg-white p-4 space-y-2 shadow-sm">
+                <div className="flex items-center justify-between text-xs font-bold text-[#1d868b]">
+                  <span>{scanStage || "Processing medicine strip..."}</span>
+                  <span>{scanProgress}%</span>
+                </div>
+                <div className="h-2.5 w-full overflow-hidden rounded-full bg-teal-100">
+                  <div
+                    className="h-full rounded-full bg-[#1d868b] transition-all duration-300"
+                    style={{ width: `${scanProgress}%` }}
+                  />
+                </div>
+              </div>
+            )}
             {scanError && <div className="mt-3 rounded-xl bg-rose-50 p-3 text-xs font-bold text-rose-700">{scanError}</div>}
           </div>
 
@@ -521,6 +604,29 @@ export default function PatientDashboard({ user, onUserUpdate, lang, activeNav =
                   ))}
                 </div>
               </div>
+
+              {!scanResult.clinical_match?.matched && (
+                <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-4 text-xs text-[#122b41] space-y-2">
+                  <div className="font-bold">Could not auto-match this strip in the 257k+ database.</div>
+                  <p className="text-[#5c697b]">
+                    Type the brand name or chemical salt below (e.g., <em>Dolo 650</em>, <em>Azithral</em>, <em>Pan-D</em>) to get full generic price comparison &amp; voice explanation:
+                  </p>
+                  <div className="flex gap-2">
+                    <input
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="Enter brand or salt name..."
+                      className="flex-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs"
+                    />
+                    <button
+                      onClick={() => searchQuery && runScan({ brand: searchQuery, ocr: searchQuery })}
+                      className="rounded-lg bg-[#1d868b] px-4 py-1.5 font-bold text-white"
+                    >
+                      Match Now
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {scanResult.clinical_match?.matched && (
                 <div className="space-y-4">
