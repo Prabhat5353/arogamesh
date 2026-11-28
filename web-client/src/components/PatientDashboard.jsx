@@ -98,6 +98,7 @@ export default function PatientDashboard({ user, onUserUpdate, lang, activeNav =
   const [scanResult, setScanResult] = useState(null);
   const [scanError, setScanError] = useState("");
   const [scanning, setScanning] = useState(false);
+  const [showTranscript, setShowTranscript] = useState(false);
 
   // Webcam
   const [cameraOpen, setCameraOpen] = useState(false);
@@ -550,25 +551,35 @@ export default function PatientDashboard({ user, onUserUpdate, lang, activeNav =
 
                   {(scanResult.tts_audio_selected || scanResult.tts_audio_hi || scanResult.voice_transcript) && (
                     <div className="rounded-2xl border border-teal-100 bg-slate-50 p-4 space-y-3">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-3">
+                        <div className="flex items-center gap-2 shrink-0">
                           <Volume2 className="h-5 w-5 text-[#1d868b]" />
                           <span className="text-xs font-extrabold text-[#122b41]">
-                            Voice Explanation & Bilingual Transcript (EN + {lang.toUpperCase()})
+                            Voice Explanation ({lang.toUpperCase()}):
                           </span>
                         </div>
+
+                        {(scanResult.tts_audio_selected || scanResult.tts_audio_hi) ? (
+                          <audio controls src={scanResult.tts_audio_selected || scanResult.tts_audio_hi} className="h-8 flex-1 min-w-[200px]" />
+                        ) : (
+                          <button
+                            onClick={() => speakOffline(scanResult.voice_transcript?.selected_text || scanResult.voice_transcript?.en, lang === "en" ? "en-IN" : `${lang}-IN`)}
+                            className="rounded-lg bg-[#1d868b] px-3 py-1.5 text-xs font-bold text-white"
+                          >
+                            Play Voice ({lang.toUpperCase()})
+                          </button>
+                        )}
+
                         <button
-                          onClick={() => speakOffline(scanResult.voice_transcript?.en, "en-IN")}
-                          className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-[#122b41]"
+                          onClick={() => setShowTranscript((v) => !v)}
+                          className="ml-auto rounded-lg border border-[#1d868b]/40 bg-white px-3 py-1.5 text-xs font-bold text-[#1d868b] hover:bg-teal-50"
                         >
-                          Speak Offline (Browser)
+                          {showTranscript ? "Hide Transcript" : "Show Transcript"}
                         </button>
                       </div>
-                      {(scanResult.tts_audio_selected || scanResult.tts_audio_hi) && (
-                        <audio controls src={scanResult.tts_audio_selected || scanResult.tts_audio_hi} className="h-8 w-full" />
-                      )}
-                      {scanResult.voice_transcript && (
-                        <div className="grid gap-2 md:grid-cols-2 text-xs">
+
+                      {showTranscript && scanResult.voice_transcript && (
+                        <div className="grid gap-2 md:grid-cols-2 text-xs pt-1 border-t border-slate-200/70">
                           <div className="rounded-xl bg-white p-3 border border-slate-200">
                             <div className="font-bold text-[#1d868b] mb-1">English Transcript</div>
                             <p className="text-[#4d4d4d]">{scanResult.voice_transcript.en}</p>
