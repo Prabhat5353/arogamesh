@@ -161,11 +161,31 @@ fun CanvaHomeScreen(
                 Text("Drug-Drug Interaction", fontWeight = FontWeight.ExtraBold, color = Color(0xFF122B41))
                 Text("1,639+ interaction rules active offline — review before combining medicines.", style = MaterialTheme.typography.bodySmall, color = Color(0xFF5C697B))
                 OutlinedButton(
-                    onClick = { onNavigateTab(2) },
+                    onClick = { onNavigateTab(3) },
                     border = BorderStroke(1.dp, Color(0xFFF8A441)),
                     shape = RoundedCornerShape(10.dp)
                 ) {
                     Text("Review Interactions", color = Color(0xFFD97706))
+                }
+            }
+        }
+
+        // Lab Report & Prescription Reader Shortcut Card
+        Card(
+            colors = CardDefaults.cardColors(containerColor = Color(0xFFF0FDFA)),
+            border = BorderStroke(1.dp, Color(0xFF1D868B)),
+            shape = RoundedCornerShape(18.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Lab Report & Prescription Reader", fontWeight = FontWeight.ExtraBold, color = Color(0xFF122B41))
+                Text("Upload doctor prescription or lab report from Gallery for pill schedule & doctor-like summary.", style = MaterialTheme.typography.bodySmall, color = Color(0xFF5C697B))
+                Button(
+                    onClick = { onNavigateTab(2) },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1D868B)),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text("Open Lab & Rx Reader")
                 }
             }
         }
@@ -181,7 +201,7 @@ fun CanvaHomeScreen(
                 Text("ER Break-Glass", fontWeight = FontWeight.ExtraBold, color = Color(0xFFD41616))
                 Text("30:00", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.ExtraBold, color = Color(0xFFD41616))
                 Button(
-                    onClick = { onNavigateTab(4) },
+                    onClick = { onNavigateTab(5) },
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFD41616)),
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth()

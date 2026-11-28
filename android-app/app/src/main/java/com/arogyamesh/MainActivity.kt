@@ -20,6 +20,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.arogyamesh.ui.AuthScreen
 import com.arogyamesh.ui.CanvaHomeScreen
 import com.arogyamesh.ui.EmergencyLockCard
+import com.arogyamesh.ui.LabRxScreen
 import com.arogyamesh.ui.ScannerScreen
 import java.util.Locale
 
@@ -93,9 +94,10 @@ fun ArogyaApp(vm: ArogyaViewModel = viewModel()) {
                 val tabs = listOf(
                     "Home" to Icons.Default.Home,
                     "Scan" to Icons.Default.QrCodeScanner,
+                    "Lab/Rx" to Icons.Default.Description,
                     "Cabinet" to Icons.Default.Medication,
-                    "Mesh Sync" to Icons.Default.WifiTethering,
-                    "Emergency ID" to Icons.Default.HealthAndSafety
+                    "Mesh" to Icons.Default.WifiTethering,
+                    "ER Card" to Icons.Default.HealthAndSafety
                 )
                 tabs.forEachIndexed { idx, (label, icon) ->
                     NavigationBarItem(
@@ -119,9 +121,21 @@ fun ArogyaApp(vm: ArogyaViewModel = viewModel()) {
                         tts.speak(msg, TextToSpeech.QUEUE_FLUSH, null, "am1")
                     }
                 )
-                1 -> ScannerScreen(onCaptureSample = {})
-                2 -> Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Family Medicine Cabinet (Offline Room DB)", style = MaterialTheme.typography.titleMedium)
+                1 -> ScannerScreen(
+                    selectedLang = selectedLang,
+                    onSpeak = { msg ->
+                        tts.language = if (selectedLang == "en") Locale.US else Locale(selectedLang, "IN")
+                        tts.speak(msg, TextToSpeech.QUEUE_FLUSH, null, "am2")
+                    }
+                )
+                2 -> LabRxScreen(
+                    onSpeak = { msg ->
+                        tts.language = if (selectedLang == "en") Locale.US else Locale(selectedLang, "IN")
+                        tts.speak(msg, TextToSpeech.QUEUE_FLUSH, null, "am3")
+                    }
+                )
+                3 -> Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Family Medicine Cabinet & Govt Schemes (Offline Room DB)", style = MaterialTheme.typography.titleMedium)
                     salts.forEach { s ->
                         Card(modifier = Modifier.fillMaxWidth()) {
                             Column(modifier = Modifier.padding(12.dp)) {
@@ -131,16 +145,16 @@ fun ArogyaApp(vm: ArogyaViewModel = viewModel()) {
                         }
                     }
                 }
-                3 -> Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                4 -> Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("Offline P2P Mesh Status: $p2pStatus", style = MaterialTheme.typography.titleSmall)
                     Button(
                         onClick = { vm.p2pManager.startMeshNode("ASHA-Node-01") },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0D9488))
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1D868B))
                     ) {
                         Text("Start Nearby Connections P2P Mesh")
                     }
                 }
-                4 -> EmergencyLockCard(
+                5 -> EmergencyLockCard(
                     patientName = session?.name ?: "Patient",
                     bloodGroup = session?.bloodGroup ?: "O+",
                     breakGlassToken = session?.qrToken ?: "BG-QR-1001-SECURE"
