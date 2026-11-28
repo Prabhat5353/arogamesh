@@ -103,36 +103,133 @@ def make_use_case_diagram():
     plt.close(fig)
 
 
+def _chen_entity(ax, x, y, w, h, label, weak=False):
+    rect = patches.Rectangle((x - w / 2, y - h / 2), w, h, facecolor=LIGHT_TEAL if not weak else "#FFFBEB", edgecolor=NAVY, lw=1.8)
+    ax.add_patch(rect)
+    if weak:
+        inner = patches.Rectangle((x - w / 2 + 0.006, y - h / 2 + 0.006), w - 0.012, h - 0.012, fill=False, edgecolor=NAVY, lw=1.2)
+        ax.add_patch(inner)
+    ax.text(x, y, label, ha="center", va="center", fontsize=8.5, fontweight="bold", color=NAVY)
+
+
+def _chen_diamond(ax, x, y, w, h, label, identifying=False):
+    pts = [[x, y + h / 2], [x + w / 2, y], [x, y - h / 2], [x - w / 2, y]]
+    poly = patches.Polygon(pts, facecolor="white", edgecolor=TEAL, lw=1.7)
+    ax.add_patch(poly)
+    if identifying:
+        pts_in = [[x, y + h / 2 - 0.007], [x + w / 2 - 0.01, y], [x, y - h / 2 + 0.007], [x - w / 2 + 0.01, y]]
+        ax.add_patch(patches.Polygon(pts_in, fill=False, edgecolor=TEAL, lw=1.1))
+    ax.text(x, y, label, ha="center", va="center", fontsize=7.5, fontweight="bold", color=TEAL)
+
+
+def _chen_attr(ax, ex, ey, ax_pos, ay_pos, label, pk=False, multivalued=False):
+    ax.plot([ex, ax_pos], [ey, ay_pos], color=SLATE, lw=1.0, zorder=1)
+    ell = patches.Ellipse((ax_pos, ay_pos), 0.115, 0.044, facecolor="white", edgecolor=SLATE, lw=1.2, zorder=2)
+    ax.add_patch(ell)
+    if multivalued:
+        ell2 = patches.Ellipse((ax_pos, ay_pos), 0.103, 0.035, fill=False, edgecolor=SLATE, lw=0.9, zorder=2)
+        ax.add_patch(ell2)
+    txt = ax.text(ax_pos, ay_pos, label, ha="center", va="center", fontsize=6.8, fontweight="bold" if pk else "normal", color=NAVY, zorder=3)
+    if pk:
+        # Underline PK attribute
+        ax.plot([ax_pos - 0.032, ax_pos + 0.032], [ay_pos - 0.011, ay_pos - 0.011], color=NAVY, lw=1.0, zorder=4)
+
+
 def make_er_diagram():
-    fig, ax = plt.subplots(figsize=(12, 7.5), dpi=300)
+    fig, ax = plt.subplots(figsize=(13, 8.5), dpi=300)
     ax.set_xlim(0, 1)
     ax.set_ylim(0, 1)
     ax.axis("off")
-    ax.set_title("Medicap — Entity-Relationship (ER) Diagram", fontsize=14, fontweight="bold", color=NAVY, pad=12)
+    ax.set_title("Medicap — Entity-Relationship Diagram (Chen Notation)", fontsize=14, fontweight="bold", color=NAVY, pad=12)
 
-    entities = [
-        (0.04, 0.68, 0.24, 0.24, "USERS (Auth & RBAC)", "PK: id (PAT/DOC/ASHA)\nrole, name, email, pinHash\nbloodGroup, nmcRegId\nsigningPublicKey"),
-        (0.37, 0.72, 0.24, 0.20, "FAMILY_PROFILES", "PK: id\nFK: user_id -> USERS.id\nrelation, name, age\nbloodGroup"),
-        (0.70, 0.70, 0.26, 0.22, "MEDICAL_RECORDS", "PK: id\nFK: patient_id -> USERS.id\ntype, rawText, detectedSalts\nlabFindings, doctorSummary"),
-        (0.04, 0.36, 0.24, 0.22, "EMERGENCY_VAULTS", "PK: patientId\nqrToken\nemergencyCiphertext (AES-GCM)\nfullHistoryCiphertext"),
-        (0.04, 0.05, 0.24, 0.22, "AUDIT_LEDGER", "PK: index\nFK: patientId, doctorId\ngps, timestamp, action\nprevHash, entryHash (SHA-256)"),
-        (0.37, 0.38, 0.25, 0.22, "SALTS (12,829+)", "PK: salt_hash\ncanonical_name, release_type\nis_nti, purpose_en, purpose_hi\nrxnorm_cui"),
-        (0.70, 0.38, 0.26, 0.22, "MEDICINES (257,153+)", "PK: id\nFK: salt_hash -> SALTS\nbrand_name, manufacturer\npack_size, mrp_inr, unit_price\nis_jan_aushadhi"),
-        (0.37, 0.06, 0.25, 0.22, "DDI_RULES (1,639+)", "PK: id\nsalt_a, salt_b, severity\nmechanism_en, mechanism_hi\nrecommendation_en/hi"),
-        (0.70, 0.06, 0.26, 0.22, "CRDT_TRIAGE_DELTAS", "PK: recordId\nclinicNode, patientId\nvitals, triageLevel\nvectorClock, hlcTimestamp"),
-    ]
-    for x, y, w, h, title, body in entities:
-        _box(ax, x, y + h - 0.055, w, 0.055, title, fc=TEAL, ec=NAVY, tc="white", fs=8.5)
-        _box(ax, x, y, w, h - 0.055, body, fc="white", ec=NAVY, tc=NAVY, fs=7.5, bold=False)
+    # Entities (Rectangles & Double Rectangles for Weak Entities)
+    _chen_entity(ax, 0.22, 0.72, 0.13, 0.065, "USER")
+    _chen_entity(ax, 0.22, 0.34, 0.14, 0.065, "EMERGENCY_VAULT", weak=True)
+    _chen_entity(ax, 0.50, 0.85, 0.14, 0.065, "FAMILY_PROFILE", weak=True)
+    _chen_entity(ax, 0.78, 0.72, 0.14, 0.065, "MEDICAL_RECORD")
+    _chen_entity(ax, 0.50, 0.34, 0.13, 0.065, "SALT")
+    _chen_entity(ax, 0.80, 0.34, 0.13, 0.065, "MEDICINE")
+    _chen_entity(ax, 0.22, 0.10, 0.13, 0.065, "AUDIT_LOG")
+    _chen_entity(ax, 0.50, 0.10, 0.14, 0.065, "CRDT_DELTA")
 
-    # Relationships
-    _arrow(ax, 0.28, 0.82, 0.37, 0.82, NAVY)       # USERS -> FAMILY_PROFILES (1:N)
-    _arrow(ax, 0.61, 0.82, 0.70, 0.82, NAVY)       # FAMILY -> MEDICAL_RECORDS
-    _arrow(ax, 0.16, 0.68, 0.16, 0.58, CRIMSON)    # USERS -> EMERGENCY_VAULTS (1:1)
-    _arrow(ax, 0.16, 0.36, 0.16, 0.27, CRIMSON)    # VAULTS -> AUDIT_LEDGER (1:N)
-    _arrow(ax, 0.62, 0.49, 0.70, 0.49, TEAL)       # SALTS -> MEDICINES (1:N)
-    _arrow(ax, 0.49, 0.38, 0.49, 0.28, AMBER)      # SALTS -> DDI_RULES
-    _arrow(ax, 0.28, 0.70, 0.70, 0.20, SLATE)      # USERS -> CRDT_TRIAGE_DELTAS
+    # Diamonds (Relationships) with Cardinalities
+    # USER (1) -- <HAS> -- (N) FAMILY_PROFILE
+    _chen_diamond(ax, 0.36, 0.78, 0.10, 0.065, "HAS", identifying=True)
+    ax.plot([0.285, 0.31], [0.74, 0.78], color=NAVY, lw=1.3)
+    ax.plot([0.41, 0.43], [0.78, 0.84], color=NAVY, lw=1.3)
+    ax.text(0.295, 0.77, "1", fontsize=8, fontweight="bold", color=CRIMSON)
+    ax.text(0.415, 0.82, "N", fontsize=8, fontweight="bold", color=CRIMSON)
+
+    # USER (1) -- <UPLOADS> -- (N) MEDICAL_RECORD
+    _chen_diamond(ax, 0.50, 0.68, 0.11, 0.065, "UPLOADS")
+    ax.plot([0.285, 0.445], [0.71, 0.68], color=NAVY, lw=1.3)
+    ax.plot([0.555, 0.71], [0.68, 0.71], color=NAVY, lw=1.3)
+    ax.text(0.31, 0.705, "1", fontsize=8, fontweight="bold", color=CRIMSON)
+    ax.text(0.68, 0.705, "N", fontsize=8, fontweight="bold", color=CRIMSON)
+
+    # USER (1) -- <OWNS> -- (1) EMERGENCY_VAULT
+    _chen_diamond(ax, 0.22, 0.53, 0.10, 0.065, "OWNS", identifying=True)
+    ax.plot([0.22, 0.22], [0.687, 0.562], color=NAVY, lw=1.3)
+    ax.plot([0.22, 0.22], [0.497, 0.372], color=NAVY, lw=1.3)
+    ax.text(0.23, 0.63, "1", fontsize=8, fontweight="bold", color=CRIMSON)
+    ax.text(0.23, 0.42, "1", fontsize=8, fontweight="bold", color=CRIMSON)
+
+    # EMERGENCY_VAULT (1) -- <LOGS> -- (N) AUDIT_LOG
+    _chen_diamond(ax, 0.22, 0.22, 0.10, 0.065, "LOGS")
+    ax.plot([0.22, 0.22], [0.307, 0.252], color=NAVY, lw=1.3)
+    ax.plot([0.22, 0.22], [0.187, 0.132], color=NAVY, lw=1.3)
+    ax.text(0.23, 0.28, "1", fontsize=8, fontweight="bold", color=CRIMSON)
+    ax.text(0.23, 0.15, "N", fontsize=8, fontweight="bold", color=CRIMSON)
+
+    # SALT (1) -- <FORMULATES> -- (N) MEDICINE
+    _chen_diamond(ax, 0.65, 0.34, 0.12, 0.065, "FORMULATES")
+    ax.plot([0.565, 0.59], [0.34, 0.34], color=NAVY, lw=1.3)
+    ax.plot([0.71, 0.735], [0.34, 0.34], color=NAVY, lw=1.3)
+    ax.text(0.575, 0.355, "1", fontsize=8, fontweight="bold", color=CRIMSON)
+    ax.text(0.715, 0.355, "N", fontsize=8, fontweight="bold", color=CRIMSON)
+
+    # SALT (M) -- <INTERACTS> -- (N) SALT (Recursive DDI relationship)
+    _chen_diamond(ax, 0.50, 0.50, 0.12, 0.065, "INTERACTS\n(DDI)")
+    ax.plot([0.48, 0.48], [0.372, 0.467], color=AMBER, lw=1.3)
+    ax.plot([0.52, 0.52], [0.372, 0.467], color=AMBER, lw=1.3)
+    ax.text(0.465, 0.41, "M", fontsize=8, fontweight="bold", color=CRIMSON)
+    ax.text(0.53, 0.41, "N", fontsize=8, fontweight="bold", color=CRIMSON)
+
+    # USER (1) -- <SYNCS> -- (N) CRDT_DELTA
+    _chen_diamond(ax, 0.36, 0.20, 0.10, 0.065, "SYNCS")
+    ax.plot([0.27, 0.33], [0.687, 0.23], color=SLATE, lw=1.1, linestyle="--")
+    ax.plot([0.41, 0.45], [0.20, 0.132], color=SLATE, lw=1.1, linestyle="--")
+    ax.text(0.28, 0.58, "1", fontsize=8, fontweight="bold", color=CRIMSON)
+    ax.text(0.42, 0.16, "N", fontsize=8, fontweight="bold", color=CRIMSON)
+
+    # Attributes (Ovals)
+    _chen_attr(ax, 0.22, 0.72, 0.07, 0.86, "user_id", pk=True)
+    _chen_attr(ax, 0.22, 0.72, 0.07, 0.78, "role / pinHash")
+    _chen_attr(ax, 0.22, 0.72, 0.07, 0.70, "bloodGroup")
+    _chen_attr(ax, 0.22, 0.72, 0.07, 0.62, "allergies", multivalued=True)
+
+    _chen_attr(ax, 0.50, 0.85, 0.38, 0.94, "profile_id", pk=True)
+    _chen_attr(ax, 0.50, 0.85, 0.62, 0.94, "relation / age")
+
+    _chen_attr(ax, 0.78, 0.72, 0.91, 0.85, "record_id", pk=True)
+    _chen_attr(ax, 0.78, 0.72, 0.92, 0.76, "labFindings")
+    _chen_attr(ax, 0.78, 0.72, 0.91, 0.64, "doctorSummary")
+
+    _chen_attr(ax, 0.22, 0.34, 0.07, 0.40, "qrToken", pk=True)
+    _chen_attr(ax, 0.22, 0.34, 0.07, 0.30, "aesCiphertext")
+
+    _chen_attr(ax, 0.22, 0.10, 0.07, 0.13, "entryHash", pk=True)
+    _chen_attr(ax, 0.22, 0.10, 0.07, 0.05, "gps / timestamp")
+
+    _chen_attr(ax, 0.50, 0.34, 0.39, 0.44, "salt_hash", pk=True)
+    _chen_attr(ax, 0.50, 0.34, 0.39, 0.26, "release / is_nti")
+
+    _chen_attr(ax, 0.80, 0.34, 0.92, 0.44, "med_id", pk=True)
+    _chen_attr(ax, 0.80, 0.34, 0.92, 0.34, "brand / mrp")
+    _chen_attr(ax, 0.80, 0.34, 0.92, 0.24, "is_jan_aushadhi")
+
+    _chen_attr(ax, 0.50, 0.10, 0.65, 0.06, "recordId", pk=True)
+    _chen_attr(ax, 0.50, 0.10, 0.65, 0.15, "vectorClock")
 
     fig.tight_layout()
     fig.savefig(DIAG_DIR / "02_er_diagram.png", dpi=300)
