@@ -78,24 +78,19 @@ export default function App() {
 
           {/* Right Controls */}
           <div className="flex items-center gap-3">
-            <div className="flex items-center rounded-full border border-slate-200 bg-white p-0.5 text-xs font-bold">
-              <button
-                onClick={() => setLang("en")}
-                className={`rounded-full px-2.5 py-1 transition ${
-                  lang === "en" ? "bg-[#1d868b] text-white" : "text-[#5c697b]"
-                }`}
-              >
-                EN
-              </button>
-              <button
-                onClick={() => setLang("hi")}
-                className={`rounded-full px-2.5 py-1 transition ${
-                  lang === "hi" ? "bg-[#1d868b] text-white" : "text-[#5c697b]"
-                }`}
-              >
-                हिंदी
-              </button>
-            </div>
+            <select
+              value={lang}
+              onChange={(e) => setLang(e.target.value)}
+              aria-label="Select Language"
+              className="rounded-full border border-slate-200 bg-white px-3 py-1.5 text-xs font-bold text-[#122b41] shadow-sm"
+            >
+              <option value="en">English (EN)</option>
+              <option value="hi">हिन्दी (Hindi)</option>
+              <option value="bn">বাংলা (Bengali)</option>
+              <option value="ta">தமிழ் (Tamil)</option>
+              <option value="mr">मराठी (Marathi)</option>
+              <option value="te">తెలుగు (Telugu)</option>
+            </select>
 
             <div className="flex items-center gap-2 rounded-full border border-slate-200 bg-slate-50 pl-1.5 pr-3 py-1">
               <div className="flex h-7 w-7 items-center justify-center rounded-full bg-teal-100 text-xs font-bold text-[#1d868b]">

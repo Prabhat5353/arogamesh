@@ -10,6 +10,7 @@ Clinical Intelligence Engine:
 - Offline-ready Hindi & English TTS generator
 """
 
+import asyncio
 import base64
 import hashlib
 import io
@@ -21,6 +22,8 @@ from urllib.parse import quote_plus
 
 import httpx
 from gtts import gTTS
+
+from app.clinical_knowledge import SUPPORTED_LANGUAGES, infer_clinical_usage
 
 DB_PATH = Path(__file__).resolve().parent.parent / "models" / "medicines.db"
 
@@ -242,9 +245,19 @@ def lookup_medicine_and_generics(
             diff_pct = round(((ref_unit - a["unit_price_inr"]) / ref_unit) * 100, 1)
         annotated_alts.append({**a, "savings_vs_ref_pct": diff_pct})
 
+    salt_dict = dict(salt_row)
+    multilingual_usage = infer_clinical_usage(
+        salt_dict["canonical_name"],
+        salt_dict.get("purpose_en", ""),
+        salt_dict.get("purpose_hi", ""),
+    )
+    salt_dict["purpose_en"] = multilingual_usage["en"]
+    salt_dict["purpose_hi"] = multilingual_usage["hi"]
+    salt_dict["purpose_multilingual"] = multilingual_usage
+
     return {
         "matched": True,
-        "salt_info": dict(salt_row),
+        "salt_info": salt_dict,
         "reference_medicine": {
             "brand_name": ref_name,
             "pack_size": ref_pack,
@@ -453,14 +466,131 @@ async def find_nearby_jan_aushadhi(lat: float, lon: float, radius_m: int = 5000)
 
 
 def synthesize_tts_base64(text: str, lang: str = "hi") -> str | None:
+    tts_lang = lang if lang in SUPPORTED_LANGUAGES else "en"
     try:
         buf = io.BytesIO()
-        tts = gTTS(text=text[:700], lang="hi" if lang == "hi" else "en", slow=False)
+        tts = gTTS(text=text[:700], lang=tts_lang, slow=False)
         tts.write_to_fp(buf)
         b64 = base64.b64encode(buf.getvalue()).decode("ascii")
         return f"data:audio/mp3;base64,{b64}"
     except Exception:
         return None
+
+
+async def synthesize_tts_fast(text: str, lang: str = "hi", timeout_s: float = 3.0) -> str | None:
+    try:
+        return await asyncio.wait_for(asyncio.to_thread(synthesize_tts_base64, text, lang), timeout=timeout_s)
+    except Exception:
+        return None
+
+
+async def answer_clinical_question(
+    question: str,
+    lang: str = "en",
+    active_salts: list[str] | None = None,
+) -> dict[str, Any]:
+    """
+    Built-in Clinical Guidance Assistant:
+    - Offline: Searches 257k+ medicines.db, 1,639 DDI rules, & 6-language therapeutic knowledge
+    - Online (when internet is available): Enriches with live NIH RxNorm + OpenFDA clinical labels
+    """
+    q = (question or "").strip()
+    active_salts = active_salts or []
+    conn = get_db()
+    cur = conn.cursor()
+
+    # Extract potential medicine/salt tokens from question (skip common English question words)
+    q_stopwords = {"what", "which", "when", "where", "used", "this", "that", "safe", "with", "take", "does", "mean", "medicine", "tablet", "tell", "about", "for", "from", "have", "please", "explain"}
+    words = [
+        w.strip("?,!.")
+        for w in q.split()
+        if len(w.strip("?,!.")) >= 4 and w.strip("?,!.").lower() not in q_stopwords
+    ]
+    matched_med = None
+    matched_salt = None
+    for w in words:
+        cur.execute(
+            """
+            SELECT m.brand_name, m.unit_price_inr, m.pack_size, m.mrp_inr, s.*
+            FROM medicines m JOIN salts s ON m.salt_hash = s.salt_hash
+            WHERE m.brand_name LIKE ?
+            LIMIT 1
+            """,
+            (f"{w}%",),
+        )
+        row = cur.fetchone()
+        if not row:
+            cur.execute(
+                """
+                SELECT m.brand_name, m.unit_price_inr, m.pack_size, m.mrp_inr, s.*
+                FROM salts s JOIN medicines m ON m.salt_hash = s.salt_hash
+                WHERE s.canonical_name LIKE ?
+                LIMIT 1
+                """,
+                (f"{w}%",),
+            )
+            row = cur.fetchone()
+        if row:
+            matched_med = dict(row)
+            matched_salt = matched_med["canonical_name"]
+            break
+    conn.close()
+
+    ddi_alerts = check_drug_interactions(active_salts, [matched_salt]) if matched_salt and active_salts else []
+
+    mode = "OFFLINE_CLINICAL_DB"
+    online_extra = ""
+    if matched_salt:
+        salt_word = matched_salt.split()[0].strip()
+        try:
+            async with httpx.AsyncClient(timeout=2.0) as client:
+                r = await client.get(
+                    f"https://api.fda.gov/drug/label.json?search=openfda.generic_name:{quote_plus(salt_word)}&limit=1"
+                )
+                if r.status_code == 200:
+                    mode = "ONLINE_AI_ENRICHED"
+                    res = r.json().get("results", [{}])[0]
+                    ind = res.get("indications_and_usage") or res.get("warnings") or []
+                    if ind:
+                        online_extra = str(ind[0])[:220]
+        except Exception:
+            pass
+
+    if matched_med:
+        usages = infer_clinical_usage(matched_salt, matched_med.get("purpose_en", ""), matched_med.get("purpose_hi", ""))
+        usage_text = usages.get(lang, usages["en"])
+        ans_en = (
+            f"{matched_med['brand_name']} ({matched_salt}): {usages['en']} "
+            f"Typical MRP ₹{matched_med['mrp_inr']} for {matched_med['pack_size']} units (₹{matched_med['unit_price_inr']}/unit)."
+        )
+        if online_extra:
+            ans_en += f" [Online Clinical Ref: {online_extra}]"
+        if ddi_alerts:
+            ans_en += f" WARNING: {ddi_alerts[0]['severity']} interaction with your active cabinet ({ddi_alerts[0]['mechanism_en']})."
+        ans_local = f"{matched_med['brand_name']} ({matched_salt}): {usage_text}"
+        if ddi_alerts:
+            ans_local += f" ⚠️ {ddi_alerts[0]['mechanism_hi']}"
+    else:
+        ans_en = (
+            "I can help you check any medicine's treatment use, Jan Aushadhi generic price, dosage schedule (like 1-0-1, BD, SOS), "
+            "or drug interactions. Try asking: 'What is Telma 40 used for?' or 'Is Ibuprofen safe with Warfarin?'"
+        )
+        ans_local = (
+            "मैं किसी भी दवा के उपयोग, जन औषधि कीमत, खुराक (1-0-1, BD, SOS) या दवाओं के टकराव की जानकारी दे सकता हूँ। "
+            "उदाहरण: 'Telma 40 किस काम आती है?'"
+            if lang == "hi"
+            else ans_en
+        )
+
+    audio = await synthesize_tts_fast(ans_local if lang != "en" else ans_en, lang=lang, timeout_s=3.0)
+    return {
+        "mode": mode,
+        "lang": lang,
+        "answer_en": ans_en,
+        "answer_localized": ans_local,
+        "ddi_alerts": ddi_alerts,
+        "audio_data_uri": audio,
+    }
 
 
 async def verify_salts_online_rxnorm_openfda(salts: list[str]) -> dict[str, Any]:

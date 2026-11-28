@@ -8,11 +8,14 @@ import {
   Info,
   Lock,
   MapPin,
+  MessageSquare,
+  Mic,
   Pill,
   Plus,
   Printer,
   QrCode,
   Search,
+  Send,
   ShieldAlert,
   ShieldCheck,
   Tag,
@@ -111,6 +114,17 @@ export default function PatientDashboard({ user, onUserUpdate, lang, activeNav =
   const [stores, setStores] = useState([]);
   const [schemes, setSchemes] = useState([]);
 
+  // Clinical Guidance Assistant (Talk & Chat)
+  const [chatQuestion, setChatQuestion] = useState("");
+  const [chatHistory, setChatHistory] = useState([
+    {
+      sender: "bot",
+      text: "Ask me about any medicine's treatment use, generic price, or drug interactions (works online & offline).",
+      mode: "READY",
+    },
+  ]);
+  const [chatLoading, setChatLoading] = useState(false);
+
   // Family & Vault
   const [famName, setFamName] = useState("");
   const [famRel, setFamRel] = useState("Parent");
@@ -157,6 +171,7 @@ export default function PatientDashboard({ user, onUserUpdate, lang, activeNav =
       if (brand) fd.append("brand_hint", brand);
       if (ocr) fd.append("ocr_text", ocr);
       fd.append("active_cabinet_salts", JSON.stringify(cabinet.map((c) => c.salt)));
+      fd.append("lang", lang);
       fd.append("include_tts", "true");
 
       const res = await fetch(`${ML_API}/api/v1/scan-medicine`, { method: "POST", body: fd });
@@ -218,6 +233,7 @@ export default function PatientDashboard({ user, onUserUpdate, lang, activeNav =
       else if (rxFile) fd.append("file", rxFile);
       if (rxText.trim() && !uploadedFile) fd.append("prescription_text", rxText);
       fd.append("active_cabinet_salts", JSON.stringify(cabinet.map((c) => c.salt)));
+      fd.append("lang", lang);
       fd.append("include_tts", "true");
       const res = await fetch(`${ML_API}/api/v1/scan-prescription`, { method: "POST", body: fd });
       const data = await res.json();
@@ -279,6 +295,66 @@ export default function PatientDashboard({ user, onUserUpdate, lang, activeNav =
     onUserUpdate(data.user);
     setVaultSavedMsg("AES-256-GCM Emergency Vault re-encrypted & synced!");
     setTimeout(() => setVaultSavedMsg(""), 3000);
+  };
+
+  const speakOffline = (text, speechLang = "en-IN") => {
+    if (!("speechSynthesis" in window) || !text) return;
+    window.speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = speechLang;
+    window.speechSynthesis.speak(u);
+  };
+
+  const askAssistant = async (qOverride = null) => {
+    const q = (qOverride ?? chatQuestion).trim();
+    if (!q) return;
+    setChatHistory((prev) => [...prev, { sender: "user", text: q }]);
+    if (!qOverride) setChatQuestion("");
+    setChatLoading(true);
+    try {
+      const res = await fetch(`${ML_API}/api/v1/assistant/chat`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          question: q,
+          lang,
+          active_salts: cabinet.map((c) => c.salt),
+        }),
+      });
+      const data = await res.json();
+      setChatHistory((prev) => [
+        ...prev,
+        {
+          sender: "bot",
+          text: lang === "en" ? data.answer_en : `${data.answer_localized}\n\n(EN: ${data.answer_en})`,
+          mode: data.mode,
+          audio: data.audio_data_uri,
+        },
+      ]);
+    } catch {
+      setChatHistory((prev) => [
+        ...prev,
+        { sender: "bot", text: "Offline fallback: Check your saved Family Cabinet or scan a medicine strip.", mode: "OFFLINE" },
+      ]);
+    } finally {
+      setChatLoading(false);
+    }
+  };
+
+  const startVoiceInput = () => {
+    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRec) {
+      alert("Voice input requires Chrome/Edge speech recognition.");
+      return;
+    }
+    const rec = new SpeechRec();
+    rec.lang = lang === "hi" ? "hi-IN" : "en-IN";
+    rec.onresult = (e) => {
+      const spoken = e.results[0][0].transcript;
+      setChatQuestion(spoken);
+      askAssistant(spoken);
+    };
+    rec.start();
   };
 
   const vendorCards = scanResult?.clinical_match?.online_price_comparison?.length
@@ -472,11 +548,41 @@ export default function PatientDashboard({ user, onUserUpdate, lang, activeNav =
                     </button>
                   </div>
 
-                  {scanResult.tts_audio_hi && (
-                    <div className="flex items-center gap-3 rounded-xl bg-slate-50 p-3">
-                      <Volume2 className="h-5 w-5 text-[#1d868b]" />
-                      <span className="text-xs font-bold text-[#122b41]">Hindi Voice Explanation (Usage & Savings):</span>
-                      <audio controls src={scanResult.tts_audio_hi} className="h-8 flex-1" />
+                  {(scanResult.tts_audio_selected || scanResult.tts_audio_hi || scanResult.voice_transcript) && (
+                    <div className="rounded-2xl border border-teal-100 bg-slate-50 p-4 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                          <Volume2 className="h-5 w-5 text-[#1d868b]" />
+                          <span className="text-xs font-extrabold text-[#122b41]">
+                            Voice Explanation & Bilingual Transcript (EN + {lang.toUpperCase()})
+                          </span>
+                        </div>
+                        <button
+                          onClick={() => speakOffline(scanResult.voice_transcript?.en, "en-IN")}
+                          className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-bold text-[#122b41]"
+                        >
+                          Speak Offline (Browser)
+                        </button>
+                      </div>
+                      {(scanResult.tts_audio_selected || scanResult.tts_audio_hi) && (
+                        <audio controls src={scanResult.tts_audio_selected || scanResult.tts_audio_hi} className="h-8 w-full" />
+                      )}
+                      {scanResult.voice_transcript && (
+                        <div className="grid gap-2 md:grid-cols-2 text-xs">
+                          <div className="rounded-xl bg-white p-3 border border-slate-200">
+                            <div className="font-bold text-[#1d868b] mb-1">English Transcript</div>
+                            <p className="text-[#4d4d4d]">{scanResult.voice_transcript.en}</p>
+                          </div>
+                          <div className="rounded-xl bg-white p-3 border border-slate-200">
+                            <div className="font-bold text-[#1d868b] mb-1">
+                              {lang === "hi" ? "हिन्दी विवरण (Hindi Transcript)" : `Regional Transcript (${lang.toUpperCase()})`}
+                            </div>
+                            <p className="text-[#4d4d4d]">
+                              {lang === "en" ? scanResult.voice_transcript.hi : scanResult.voice_transcript.selected_text}
+                            </p>
+                          </div>
+                        </div>
+                      )}
                     </div>
                   )}
 
@@ -635,6 +741,64 @@ export default function PatientDashboard({ user, onUserUpdate, lang, activeNav =
               </div>
             </div>
           </div>
+
+          {/* BUILT-IN TALK & GUIDANCE CLINICAL ASSISTANT (ONLINE AI + OFFLINE DB) */}
+          <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <MessageSquare className="h-5 w-5 text-[#1d868b]" />
+                <h3 className="text-sm font-extrabold text-[#122b41]">
+                  ArogyaMesh Voice & Clinical Guidance Assistant (Online AI + Offline 257k DB)
+                </h3>
+              </div>
+              <span className="rounded-full bg-teal-50 px-3 py-1 text-[10px] font-bold text-[#1d868b]">
+                6 Languages • Voice & Text
+              </span>
+            </div>
+
+            <div className="max-h-48 space-y-2 overflow-y-auto rounded-2xl bg-slate-50 p-3">
+              {chatHistory.map((msg, idx) => (
+                <div
+                  key={idx}
+                  className={`rounded-xl p-3 text-xs ${
+                    msg.sender === "user"
+                      ? "ml-auto max-w-md bg-[#1d868b] text-white"
+                      : "mr-auto max-w-2xl border border-slate-200 bg-white text-[#122b41]"
+                  }`}
+                >
+                  <div className="whitespace-pre-line">{msg.text}</div>
+                  {msg.mode && msg.sender === "bot" && (
+                    <div className="mt-1 text-[10px] font-bold text-[#5c697b]">Source: {msg.mode}</div>
+                  )}
+                  {msg.audio && <audio controls src={msg.audio} className="mt-2 h-7 w-full" />}
+                </div>
+              ))}
+            </div>
+
+            <div className="flex gap-2">
+              <button
+                onClick={startVoiceInput}
+                title="Speak your question"
+                className="inline-flex items-center justify-center rounded-xl border border-[#1d868b]/40 bg-teal-50 px-3 text-[#1d868b] hover:bg-teal-100"
+              >
+                <Mic className="h-4 w-4" />
+              </button>
+              <input
+                value={chatQuestion}
+                onChange={(e) => setChatQuestion(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && askAssistant()}
+                placeholder="Ask anything: e.g. 'What is Azithral 500 used for?' or 'Is Brufen safe with Warfarin?'"
+                className="flex-1 rounded-xl border border-slate-200 px-3 py-2 text-xs"
+              />
+              <button
+                onClick={() => askAssistant()}
+                disabled={chatLoading}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#1d868b] px-4 py-2 text-xs font-bold text-white hover:bg-[#176f73]"
+              >
+                <Send className="h-3.5 w-3.5" /> {chatLoading ? "..." : "Ask"}
+              </button>
+            </div>
+          </div>
         </div>
       )}
 
@@ -776,6 +940,64 @@ export default function PatientDashboard({ user, onUserUpdate, lang, activeNav =
                   <button onClick={() => removeMed(med.id)} className="text-slate-400 hover:text-rose-600"><Trash2 className="h-4 w-4" /></button>
                 </div>
               ))}
+            </div>
+          </div>
+
+          {/* BUILT-IN TALK & GUIDANCE CLINICAL ASSISTANT (ONLINE AI + OFFLINE DB) */}
+          <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <MessageSquare className="h-5 w-5 text-[#1d868b]" />
+                <h3 className="text-sm font-extrabold text-[#122b41]">
+                  ArogyaMesh Voice & Clinical Guidance Assistant (Online AI + Offline 257k DB)
+                </h3>
+              </div>
+              <span className="rounded-full bg-teal-50 px-3 py-1 text-[10px] font-bold text-[#1d868b]">
+                6 Languages • Voice & Text
+              </span>
+            </div>
+
+            <div className="max-h-48 space-y-2 overflow-y-auto rounded-2xl bg-slate-50 p-3">
+              {chatHistory.map((msg, idx) => (
+                <div
+                  key={idx}
+                  className={`rounded-xl p-3 text-xs ${
+                    msg.sender === "user"
+                      ? "ml-auto max-w-md bg-[#1d868b] text-white"
+                      : "mr-auto max-w-2xl border border-slate-200 bg-white text-[#122b41]"
+                  }`}
+                >
+                  <div className="whitespace-pre-line">{msg.text}</div>
+                  {msg.mode && msg.sender === "bot" && (
+                    <div className="mt-1 text-[10px] font-bold text-[#5c697b]">Source: {msg.mode}</div>
+                  )}
+                  {msg.audio && <audio controls src={msg.audio} className="mt-2 h-7 w-full" />}
+                </div>
+              ))}
+            </div>
+
+            <div className="flex gap-2">
+              <button
+                onClick={startVoiceInput}
+                title="Speak your question"
+                className="inline-flex items-center justify-center rounded-xl border border-[#1d868b]/40 bg-teal-50 px-3 text-[#1d868b] hover:bg-teal-100"
+              >
+                <Mic className="h-4 w-4" />
+              </button>
+              <input
+                value={chatQuestion}
+                onChange={(e) => setChatQuestion(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && askAssistant()}
+                placeholder="Ask anything: e.g. 'What is Azithral 500 used for?' or 'Is Brufen safe with Warfarin?'"
+                className="flex-1 rounded-xl border border-slate-200 px-3 py-2 text-xs"
+              />
+              <button
+                onClick={() => askAssistant()}
+                disabled={chatLoading}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[#1d868b] px-4 py-2 text-xs font-bold text-white hover:bg-[#176f73]"
+              >
+                <Send className="h-3.5 w-3.5" /> {chatLoading ? "..." : "Ask"}
+              </button>
             </div>
           </div>
         </div>

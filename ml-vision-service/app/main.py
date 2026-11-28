@@ -10,6 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 from app.clinical_engine import (
+    answer_clinical_question,
     build_doctor_like_summary,
     check_drug_interactions,
     find_nearby_jan_aushadhi,
@@ -17,6 +18,7 @@ from app.clinical_engine import (
     lookup_medicine_and_generics,
     parse_prescription_and_labs,
     synthesize_tts_base64,
+    synthesize_tts_fast,
     verify_salts_online_rxnorm_openfda,
 )
 from app.ocr_ner import extract_pharma_entities, reload_ner_model, run_ocr
@@ -60,6 +62,7 @@ async def scan_medicine(
     active_cabinet_salts: Optional[str] = Form("[]"),
     lat: float = Form(28.6139),
     lon: float = Form(77.2090),
+    lang: str = Form("hi"),
     include_tts: bool = Form(True),
 ):
     raw_text = (ocr_text or "").strip()
@@ -103,17 +106,51 @@ async def scan_medicine(
     nearby_stores = await find_nearby_jan_aushadhi(lat, lon)
 
     tts_hi = None
-    if include_tts and match_res.get("matched"):
+    tts_en = None
+    tts_selected = None
+    voice_transcript = None
+    if match_res.get("matched"):
         salt_info = match_res["salt_info"]
         savings = match_res.get("savings_percent", 0)
-        summary_hi = (
-            f"यह दवा {salt_info['canonical_name']} है। "
-            f"इसका उपयोग: {salt_info['purpose_hi']} "
-            f"सामान्य दुष्प्रभाव: {salt_info['side_effects_hi']} "
+        usages = salt_info.get("purpose_multilingual", {})
+        use_en = usages.get("en", salt_info["purpose_en"])
+        use_hi = usages.get("hi", salt_info["purpose_hi"])
+        use_sel = usages.get(lang, use_en)
+
+        transcript_en = (
+            f"Medicine: {salt_info['canonical_name']}. "
+            f"Treatment / Use: {use_en} "
+            f"Side effects: {salt_info['side_effects_en']}"
         )
         if savings > 0:
-            summary_hi += f"जन औषधि या जेनेरिक विकल्प अपनाकर आप {savings}% तक पैसे बचा सकते हैं।"
-        tts_hi = synthesize_tts_base64(summary_hi, lang="hi")
+            transcript_en += f" You can save up to {savings}% with a Jan Aushadhi generic."
+
+        transcript_hi = (
+            f"यह दवा {salt_info['canonical_name']} है। "
+            f"किस इलाज में काम आती है: {use_hi} "
+            f"सामान्य दुष्प्रभाव: {salt_info['side_effects_hi']}"
+        )
+        if savings > 0:
+            transcript_hi += f" जन औषधि विकल्प से आप {savings}% तक बचा सकते हैं।"
+
+        transcript_sel = f"{salt_info['canonical_name']}: {use_sel}" if lang not in ("en", "hi") else (
+            transcript_hi if lang == "hi" else transcript_en
+        )
+
+        voice_transcript = {
+            "en": transcript_en,
+            "hi": transcript_hi,
+            "selected_lang": lang,
+            "selected_text": transcript_sel,
+        }
+
+        if include_tts:
+            target_text = transcript_hi if lang == "hi" else (transcript_en if lang == "en" else transcript_sel)
+            tts_selected = await synthesize_tts_fast(target_text, lang=lang, timeout_s=3.5)
+            if lang == "hi":
+                tts_hi = tts_selected
+            elif lang == "en":
+                tts_en = tts_selected
 
     return {
         "extracted": extracted,
@@ -121,7 +158,10 @@ async def scan_medicine(
         "clinical_match": match_res,
         "ddi_alerts": ddi_alerts,
         "nearby_jan_aushadhi_stores": nearby_stores[:5],
+        "voice_transcript": voice_transcript,
         "tts_audio_hi": tts_hi,
+        "tts_audio_en": tts_en,
+        "tts_audio_selected": tts_selected,
     }
 
 
@@ -211,6 +251,17 @@ def search_medicines(q: str = ""):
     rows = [dict(r) for r in cur.fetchall()]
     conn.close()
     return {"results": rows}
+
+
+class AssistantRequest(BaseModel):
+    question: str
+    lang: str = "en"
+    active_salts: list[str] = []
+
+
+@app.post("/api/v1/assistant/chat")
+async def api_assistant_chat(req: AssistantRequest):
+    return await answer_clinical_question(req.question, req.lang, req.active_salts)
 
 
 @app.post("/api/v1/tts")
