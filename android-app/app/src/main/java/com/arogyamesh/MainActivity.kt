@@ -18,6 +18,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.arogyamesh.ui.AuthScreen
+import com.arogyamesh.ui.CanvaHomeScreen
 import com.arogyamesh.ui.EmergencyLockCard
 import com.arogyamesh.ui.ScannerScreen
 import java.util.Locale
@@ -109,55 +110,15 @@ fun ArogyaApp(vm: ArogyaViewModel = viewModel()) {
     ) { padding ->
         Column(modifier = Modifier.padding(padding)) {
             when (selectedTab) {
-                0 -> Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
-                ) {
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = Color(0xFF1D868B)),
-                        shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("Scan. Compare. Stay Safe.", style = MaterialTheme.typography.titleLarge, color = Color.White)
-                            Text("Namaste, ${session?.name} • ${session?.role} • Blood: ${session?.bloodGroup}", color = Color(0xFFCCFBF1), style = MaterialTheme.typography.bodyMedium)
-                        }
+                0 -> CanvaHomeScreen(
+                    userName = session?.name ?: "User",
+                    selectedLang = selectedLang,
+                    onNavigateTab = { selectedTab = it },
+                    onSpeakSample = { msg ->
+                        tts.language = if (selectedLang == "en") Locale.US else Locale(selectedLang, "IN")
+                        tts.speak(msg, TextToSpeech.QUEUE_FLUSH, null, "am1")
                     }
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        ElevatedCard(modifier = Modifier.weight(1f)) {
-                            Column(modifier = Modifier.padding(14.dp)) {
-                                Text("Offline Salts", style = MaterialTheme.typography.labelMedium, color = Color(0xFF64748B))
-                                Text("${salts.size} Ready", style = MaterialTheme.typography.titleMedium, color = Color(0xFF0D9488))
-                            }
-                        }
-                        ElevatedCard(modifier = Modifier.weight(1f)) {
-                            Column(modifier = Modifier.padding(14.dp)) {
-                                Text("Vault Security", style = MaterialTheme.typography.labelMedium, color = Color(0xFF64748B))
-                                Text("AES-256-GCM", style = MaterialTheme.typography.titleMedium, color = Color(0xFF0F172A))
-                            }
-                        }
-                    }
-                    // Canva-style DDI & ER Break-Glass Summary Cards
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = Color(0xFFFFFBEB)),
-                        border = BorderStroke(1.dp, Color(0xFFF8A441)),
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text("Drug-Drug Interaction Guard", fontWeight = FontWeight.Bold, color = Color(0xFF122B41))
-                            Text("1,639+ clinical interaction pairs active offline.", style = MaterialTheme.typography.bodySmall)
-                            OutlinedButton(onClick = {
-                                tts.language = if (selectedLang == "en") Locale.US else Locale(selectedLang, "IN")
-                                tts.speak("ArogyaMesh offline voice guidance is active.", TextToSpeech.QUEUE_FLUSH, null, "am1")
-                            }) {
-                                Text("Test Offline Voice Guidance (${selectedLang.uppercase()})")
-                            }
-                        }
-                    }
-                }
+                )
                 1 -> ScannerScreen(onCaptureSample = {})
                 2 -> Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Family Medicine Cabinet (Offline Room DB)", style = MaterialTheme.typography.titleMedium)
