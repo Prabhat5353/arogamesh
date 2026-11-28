@@ -593,17 +593,14 @@ export default function PatientDashboard({ user, onUserUpdate, lang, activeNav =
           {/* LIVE SCAN DETAILS (Shown when user scans/searches a medicine) */}
           {scanResult && (
             <div className="rounded-2xl border border-teal-200 bg-white p-5 shadow-sm space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3 text-xs">
-                <div>
-                  <span className="font-bold text-[#5c697b]">OCR Extracted: </span>
-                  <span className="font-mono text-[#122b41]">{scanResult.extracted?.raw_text || "No text detected"}</span>
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {scanResult.extracted?.salts?.map((s, i) => (
+              {scanResult.extracted?.salts?.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-100 pb-3 text-xs">
+                  <span className="font-bold text-[#5c697b]">Detected Active Salts:</span>
+                  {scanResult.extracted.salts.map((s, i) => (
                     <span key={i} className="rounded-full bg-teal-100 px-2.5 py-0.5 font-bold text-[#1d868b]">{s}</span>
                   ))}
                 </div>
-              </div>
+              )}
 
               {!scanResult.clinical_match?.matched && (
                 <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-4 text-xs text-[#122b41] space-y-2">

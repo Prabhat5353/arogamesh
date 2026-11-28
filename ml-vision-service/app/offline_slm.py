@@ -13,7 +13,7 @@ from typing import Any
 from app.clinical_knowledge import THERAPEUTIC_RULES, infer_clinical_usage
 
 NEURAL_VOICES = {
-    "en": "en-IN-NeerjaNeural",
+    "en": "en-IN-NeerjaExpressiveNeural",
     "hi": "hi-IN-SwaraNeural",
     "bn": "bn-IN-TanishaaNeural",
     "ta": "ta-IN-PallaviNeural",

@@ -128,7 +128,7 @@ async def scan_medicine(
                 if lang == "hi"
                 else (voice_transcript["en"] if lang == "en" else voice_transcript["selected_text"])
             )
-            tts_selected = await synthesize_tts_fast(target_text, lang=lang, timeout_s=8.0)
+            tts_selected = await synthesize_tts_fast(target_text, lang=lang, timeout_s=10.0)
             if lang == "hi":
                 tts_hi = tts_selected
             elif lang == "en":

@@ -480,10 +480,10 @@ def synthesize_tts_base64(text: str, lang: str = "hi") -> str | None:
 
 
 async def synthesize_neural_tts(text: str, lang: str = "hi") -> str | None:
-    """Studio-quality Neural TTS via Microsoft Edge Neural Voices (with gTTS fallback)."""
-    voice = NEURAL_VOICES.get(lang, "en-IN-NeerjaNeural")
+    """Studio-quality Expressive Neural TTS via Microsoft Edge Neural Voices (with gTTS fallback)."""
+    voice = NEURAL_VOICES.get(lang, "en-IN-NeerjaExpressiveNeural")
     try:
-        comm = edge_tts.Communicate(text[:750], voice)
+        comm = edge_tts.Communicate(text[:750], voice, rate="-5%")
         audio_bytes = bytearray()
         async for chunk in comm.stream():
             if chunk["type"] == "audio":
@@ -496,7 +496,7 @@ async def synthesize_neural_tts(text: str, lang: str = "hi") -> str | None:
     return await asyncio.to_thread(synthesize_tts_base64, text, lang)
 
 
-async def synthesize_tts_fast(text: str, lang: str = "hi", timeout_s: float = 5.0) -> str | None:
+async def synthesize_tts_fast(text: str, lang: str = "hi", timeout_s: float = 10.0) -> str | None:
     try:
         return await asyncio.wait_for(synthesize_neural_tts(text, lang), timeout=timeout_s)
     except Exception:
