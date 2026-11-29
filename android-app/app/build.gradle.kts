@@ -56,4 +56,7 @@ dependencies {
 
     // QR Code Generation for Break-Glass Lock-Screen Card
     implementation("com.google.zxing:core:3.5.3")
+
+    // Google ML Kit Face Detection (Zomato-style Selfie Verification)
+    implementation("com.google.mlkit:face-detection:16.1.7")
 }

@@ -1,12 +1,17 @@
-import React, { useState } from "react";
-import { Activity, ShieldCheck, Stethoscope, User, Users, Sparkles } from "lucide-react";
+import React, { useRef, useState } from "react";
+import { Camera, ShieldCheck, Stethoscope, User, Users, Sparkles, Lock } from "lucide-react";
 import { gwFetch } from "../utils/api";
 
 export default function AuthPortal({ onAuthenticated }) {
-  const [mode, setMode] = useState("login"); // login | register
+  const [mode, setMode] = useState("login"); // login | face | register
   const [role, setRole] = useState("PATIENT");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+
+  // Face Login Camera
+  const videoRef = useRef(null);
+  const streamRef = useRef(null);
+  const [camActive, setCamActive] = useState(false);
 
   // Login fields
   const [identifier, setIdentifier] = useState("patient@arogyamesh.in");
@@ -92,6 +97,45 @@ export default function AuthPortal({ onAuthenticated }) {
     }
   };
 
+  const startFaceCam = async () => {
+    setError("");
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" } });
+      streamRef.current = stream;
+      setCamActive(true);
+      setTimeout(() => {
+        if (videoRef.current) videoRef.current.srcObject = stream;
+      }, 100);
+    } catch {
+      setError("Camera unavailable for Face Verification.");
+    }
+  };
+
+  const captureAndFaceLogin = async () => {
+    if (!videoRef.current) return;
+    setError("");
+    setLoading(true);
+    try {
+      const canvas = document.createElement("canvas");
+      canvas.width = 480;
+      canvas.height = 360;
+      canvas.getContext("2d").drawImage(videoRef.current, 0, 0, 480, 360);
+      const imageBase64 = canvas.toDataURL("image/jpeg", 0.85);
+      streamRef.current?.getTracks().forEach((t) => t.stop());
+      setCamActive(false);
+
+      const data = await gwFetch("/api/v1/auth/face-login", {
+        method: "POST",
+        body: JSON.stringify({ identifier, imageBase64 }),
+      });
+      onAuthenticated(data);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   return (
     <div className="min-h-screen bg-gradient-to-br from-teal-50 via-[#F8FAFC] to-slate-100 px-4 py-10">
       <div className="mx-auto grid max-w-6xl gap-8 lg:grid-cols-2 lg:items-center">
@@ -118,7 +162,7 @@ export default function AuthPortal({ onAuthenticated }) {
             <p className="mt-1 text-xs text-slate-500">
               Jump directly into any role with pre-seeded clinical data, or create a new account on the right.
             </p>
-            <div className="mt-3 grid gap-2 sm:grid-cols-3">
+            <div className="mt-3 grid gap-2 sm:grid-cols-2">
               <button
                 onClick={() => handleDemoSwitch("PATIENT")}
                 className="flex items-center justify-center gap-2 rounded-xl bg-[#0D9488] px-3 py-2.5 text-xs font-bold text-white hover:bg-[#0F766E]"
@@ -137,24 +181,38 @@ export default function AuthPortal({ onAuthenticated }) {
               >
                 <Users className="h-4 w-4" /> ASHA Worker
               </button>
+              <button
+                onClick={() => handleDemoSwitch("ADMIN")}
+                className="flex items-center justify-center gap-2 rounded-xl bg-[#122b41] px-3 py-2.5 text-xs font-bold text-white hover:opacity-90"
+              >
+                <Lock className="h-4 w-4" /> Admin Broadcast Console
+              </button>
             </div>
           </div>
         </div>
 
         {/* Right Auth Card */}
         <div className="glass-card rounded-3xl p-6 sm:p-8">
-          <div className="flex gap-2 rounded-xl bg-slate-100 p-1">
+          <div className="flex gap-1.5 rounded-xl bg-slate-100 p-1">
             <button
               onClick={() => setMode("login")}
-              className={`flex-1 rounded-lg py-2 text-sm font-bold ${
+              className={`flex-1 rounded-lg py-2 text-xs font-bold ${
                 mode === "login" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"
               }`}
             >
-              Sign In
+              Password Login
+            </button>
+            <button
+              onClick={() => setMode("face")}
+              className={`flex-1 rounded-lg py-2 text-xs font-bold ${
+                mode === "face" ? "bg-white text-[#1d868b] shadow-sm" : "text-slate-500"
+              }`}
+            >
+              Face Login (Selfie)
             </button>
             <button
               onClick={() => setMode("register")}
-              className={`flex-1 rounded-lg py-2 text-sm font-bold ${
+              className={`flex-1 rounded-lg py-2 text-xs font-bold ${
                 mode === "register" ? "bg-white text-slate-900 shadow-sm" : "text-slate-500"
               }`}
             >
@@ -165,6 +223,40 @@ export default function AuthPortal({ onAuthenticated }) {
           {error && (
             <div className="mt-4 rounded-xl bg-rose-50 px-4 py-2.5 text-xs font-semibold text-rose-700">
               {error}
+            </div>
+          )}
+
+          {mode === "face" && (
+            <div className="mt-5 space-y-4">
+              <div>
+                <label className="text-xs font-semibold text-slate-600">Email or User ID</label>
+                <input
+                  value={identifier}
+                  onChange={(e) => setIdentifier(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-slate-200 px-3.5 py-2.5 text-sm"
+                />
+              </div>
+              {!camActive ? (
+                <button
+                  type="button"
+                  onClick={startFaceCam}
+                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#1d868b] py-3 text-sm font-bold text-white"
+                >
+                  <Camera className="h-4 w-4" /> Open Selfie Camera for Face Login
+                </button>
+              ) : (
+                <div className="space-y-3 text-center">
+                  <video ref={videoRef} autoPlay playsInline className="mx-auto max-h-52 rounded-2xl border-2 border-[#1d868b]" />
+                  <button
+                    type="button"
+                    onClick={captureAndFaceLogin}
+                    disabled={loading}
+                    className="w-full rounded-xl bg-emerald-600 py-3 text-sm font-bold text-white"
+                  >
+                    {loading ? "Verifying Face..." : "Verify Selfie & Sign In"}
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
@@ -196,7 +288,7 @@ export default function AuthPortal({ onAuthenticated }) {
                 {loading ? "Authenticating..." : "Sign In to Medicap"}
               </button>
             </form>
-          ) : (
+          ) : mode === "register" ? (
             <form onSubmit={handleRegister} className="mt-5 space-y-3">
               <div className="grid grid-cols-3 gap-2">
                 {["PATIENT", "DOCTOR", "ASHA"].map((r) => (
@@ -257,7 +349,7 @@ export default function AuthPortal({ onAuthenticated }) {
                 {loading ? "Provisioning Zero-Trust Account..." : `Register as ${role}`}
               </button>
             </form>
-          )}
+          ) : null}
         </div>
       </div>
     </div>

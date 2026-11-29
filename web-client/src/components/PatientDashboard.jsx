@@ -118,6 +118,18 @@ export default function PatientDashboard({ user, onUserUpdate, lang, activeNav =
   const [stores, setStores] = useState([]);
   const [schemes, setSchemes] = useState([]);
 
+  // Bill Overcharge Auditor
+  const [billFile, setBillFile] = useState(null);
+  const [billText, setBillText] = useState("Telma 40 1x15 184.50\nDolo 650 1x15 33.75\nAzithral 500 1x5 119.00");
+  const [billResult, setBillResult] = useState(null);
+  const [billLoading, setBillLoading] = useState(false);
+
+  // Selfie Face Enrollment
+  const faceVideoRef = useRef(null);
+  const faceStreamRef = useRef(null);
+  const [faceCamOpen, setFaceCamOpen] = useState(false);
+  const [faceMsg, setFaceMsg] = useState("");
+
   // Clinical Guidance Assistant (Talk & Chat)
   const [chatQuestion, setChatQuestion] = useState("");
   const [chatHistory, setChatHistory] = useState([
@@ -410,6 +422,55 @@ export default function PatientDashboard({ user, onUserUpdate, lang, activeNav =
       askAssistant(spoken);
     };
     rec.start();
+  };
+
+  const handleAuditBill = async (uploaded = null) => {
+    setBillLoading(true);
+    try {
+      const fd = new FormData();
+      if (uploaded) fd.append("file", uploaded);
+      else if (billFile) fd.append("file", billFile);
+      if (billText.trim() && !uploaded) fd.append("bill_text", billText);
+      const res = await fetch(`${ML_API}/api/v1/scan-bill`, { method: "POST", body: fd });
+      setBillResult(await res.json());
+    } finally {
+      setBillLoading(false);
+    }
+  };
+
+  const startFaceEnrollCam = async () => {
+    setFaceMsg("");
+    try {
+      const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" } });
+      faceStreamRef.current = s;
+      setFaceCamOpen(true);
+      setTimeout(() => {
+        if (faceVideoRef.current) faceVideoRef.current.srcObject = s;
+      }, 100);
+    } catch {
+      setFaceMsg("Camera unavailable.");
+    }
+  };
+
+  const captureAndEnrollFace = async () => {
+    if (!faceVideoRef.current) return;
+    try {
+      const canvas = document.createElement("canvas");
+      canvas.width = 480;
+      canvas.height = 360;
+      canvas.getContext("2d").drawImage(faceVideoRef.current, 0, 0, 480, 360);
+      const imageBase64 = canvas.toDataURL("image/jpeg", 0.85);
+      faceStreamRef.current?.getTracks().forEach((t) => t.stop());
+      setFaceCamOpen(false);
+      const data = await gwFetch("/api/v1/auth/face-enroll", {
+        method: "POST",
+        body: JSON.stringify({ imageBase64 }),
+      });
+      onUserUpdate(data.user);
+      setFaceMsg("Selfie Face Verification enrolled! You can now sign in without a password.");
+    } catch (e) {
+      setFaceMsg(e.message);
+    }
   };
 
   const vendorCards = scanResult?.clinical_match?.online_price_comparison?.length
@@ -998,6 +1059,68 @@ export default function PatientDashboard({ user, onUserUpdate, lang, activeNav =
             </div>
           )}
 
+          {/* MEDICINE BILL / INVOICE OVERCHARGE AUDITOR */}
+          <div className="glass-card rounded-3xl p-6 space-y-4">
+            <h2 className="text-lg font-extrabold text-[#122b41]">
+              Medicine Bill &amp; Pharmacy Invoice Overcharge Auditor
+            </h2>
+            <p className="text-xs text-[#5c697b]">
+              Upload any pharmacy bill photo or paste bill lines to see the chemical salt, treatment use, billed price vs actual Jan Aushadhi generic cost, and exact overcharge.
+            </p>
+            <div className="grid gap-4 md:grid-cols-2">
+              <label className="flex cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed border-[#1d868b]/40 bg-teal-50/40 p-5 text-center">
+                <Upload className="h-7 w-7 text-[#1d868b] mb-2" />
+                <span className="text-sm font-bold text-[#122b41]">{billFile ? billFile.name : "Upload Pharmacy Bill Photo"}</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    e.target.value = "";
+                    if (f) { setBillFile(f); handleAuditBill(f); }
+                  }}
+                />
+              </label>
+              <div className="space-y-2">
+                <textarea rows={3} value={billText} onChange={(e) => setBillText(e.target.value)} className="w-full rounded-xl border border-slate-200 p-3 font-mono text-xs" />
+                <button onClick={() => handleAuditBill(null)} disabled={billLoading} className="rounded-xl bg-[#1d868b] px-5 py-2 text-xs font-bold text-white">
+                  {billLoading ? "Auditing Bill..." : "Audit Bill & Compare Actual Cost"}
+                </button>
+              </div>
+            </div>
+
+            {billResult && (
+              <div className="space-y-3 pt-2">
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <div className="rounded-2xl bg-slate-50 p-3 text-xs"><span className="text-[#5c697b]">Total Billed</span><div className="text-lg font-extrabold text-[#122b41]">₹{billResult.total_billed_inr}</div></div>
+                  <div className="rounded-2xl bg-teal-50 p-3 text-xs"><span className="text-[#1d868b]">Actual Generic Cost</span><div className="text-lg font-extrabold text-[#1d868b]">₹{billResult.total_actual_generic_inr}</div></div>
+                  <div className="rounded-2xl bg-emerald-50 p-3 text-xs"><span className="text-emerald-700">Total Overpaid / Potential Savings</span><div className="text-lg font-extrabold text-emerald-700">₹{billResult.total_overpaid_inr} ({billResult.overall_savings_percent}%)</div></div>
+                </div>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead>
+                      <tr className="border-b border-slate-200 text-[#5c697b]">
+                        <th className="py-2">Billed Medicine</th><th className="py-2">Chemical &amp; Treatment</th><th className="py-2">Paid</th><th className="py-2">Actual Cost</th><th className="py-2">Diff</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(billResult.items || []).map((it, i) => (
+                        <tr key={i} className="border-b border-slate-100">
+                          <td className="py-2 font-bold text-[#122b41]">{it.billed_name}</td>
+                          <td className="py-2 text-[#5c697b]"><strong>{it.canonical_salt}</strong><br />{it.treatment_use_en}</td>
+                          <td className="py-2">₹{it.billed_price_inr}</td>
+                          <td className="py-2 font-bold text-[#1d868b]">₹{it.actual_generic_price_inr}</td>
+                          <td className="py-2 font-bold text-emerald-700">Save ₹{it.overpaid_inr} ({it.savings_percent}%)</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+          </div>
+
           {/* Saved Longitudinal Prescriptions & Lab Reports */}
           <div className="glass-card rounded-3xl p-6 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1166,6 +1289,32 @@ export default function PatientDashboard({ user, onUserUpdate, lang, activeNav =
             <button onClick={() => window.print()} className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 px-4 py-2 text-xs font-bold text-[#122b41]">
               <Printer className="h-4 w-4" /> Print Emergency & Treatment Card
             </button>
+          </div>
+
+          {/* Zomato-Style Selfie Face Verification Setup */}
+          <div className="glass-card rounded-2xl p-6 lg:col-span-2 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-extrabold text-[#122b41]">Selfie Face Verification Setup (Passwordless Login)</h3>
+                <p className="text-xs text-[#5c697b]">Enroll a live selfie so you can sign in instantly with Face Verification.</p>
+              </div>
+              <span className={`rounded-full px-3 py-1 text-xs font-bold ${user.faceEnrolled ? "bg-emerald-100 text-emerald-700" : "bg-slate-100 text-slate-600"}`}>
+                {user.faceEnrolled ? "Face Enrolled" : "Not Enrolled"}
+              </span>
+            </div>
+            {faceMsg && <div className="rounded-xl bg-teal-50 p-3 text-xs font-bold text-[#1d868b]">{faceMsg}</div>}
+            {!faceCamOpen ? (
+              <button onClick={startFaceEnrollCam} className="rounded-xl bg-[#1d868b] px-4 py-2 text-xs font-bold text-white">
+                {user.faceEnrolled ? "Re-Enroll Selfie" : "Set Up Selfie Verification"}
+              </button>
+            ) : (
+              <div className="space-y-2 text-center">
+                <video ref={faceVideoRef} autoPlay playsInline className="mx-auto max-h-48 rounded-2xl border-2 border-[#1d868b]" />
+                <button onClick={captureAndEnrollFace} className="rounded-xl bg-emerald-600 px-5 py-2 text-xs font-bold text-white">
+                  Capture &amp; Save Selfie
+                </button>
+              </div>
+            )}
           </div>
         </div>
       )}

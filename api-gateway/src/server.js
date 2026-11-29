@@ -1,3 +1,4 @@
+import "dotenv/config";
 import crypto from "crypto";
 import fs from "fs";
 import path from "path";
@@ -5,6 +6,7 @@ import { fileURLToPath } from "url";
 import cors from "cors";
 import express from "express";
 import { v4 as uuidv4 } from "uuid";
+import { BroadcastModel, UserModel, connectMongo, getMongoStatus } from "./db.js";
 import {
   generateDoctorSigningKeypair,
   hashPassword,
@@ -43,7 +45,10 @@ const crdtRecords = new Map();
 const prescriptions = [];
 const villagePatients = [];
 const auditLedger = [];
+const broadcasts = [];
+const sseClients = new Set();
 let globalVectorClock = { server: 1 };
+const ML_SERVICE_URL = process.env.ML_SERVICE_URL || "http://127.0.0.1:8000";
 
 function sanitizeUser(u) {
   const { passwordHash, pinHash, signingPrivateKey, ...safe } = u;
@@ -184,6 +189,29 @@ function loadOrSeedStore() {
   };
   users.set(ashaUser.id, ashaUser);
 
+  const adminUser = {
+    id: "ADMIN-MEDICAP-01",
+    role: "ADMIN",
+    name: "Medicap Central Admin",
+    email: "admin@medicap.in",
+    phone: "+91-9900011223",
+    preferredLang: "en",
+    passwordHash: hashPassword("Admin@123"),
+    pinHash: hashPin("0000"),
+    createdAt: new Date().toISOString(),
+  };
+  users.set(adminUser.id, adminUser);
+
+  broadcasts.push({
+    id: "BC-INIT-01",
+    title: "Jan Aushadhi Price Update",
+    message: "257,153+ medicines & 3,152 Jan Aushadhi generics synced. Upload any pharmacy bill to check overcharges!",
+    target: "ALL",
+    severity: "INFO",
+    createdBy: adminUser.name,
+    createdAt: new Date().toISOString(),
+  });
+
   crdtRecords.set("TRIAGE-PHC-01", {
     recordId: "TRIAGE-PHC-01",
     clinicNode: "PHC-Sitapur-Node-A",
@@ -259,8 +287,8 @@ app.post("/api/v1/auth/register", (req, res) => {
   if (!name || !email || !password) {
     return res.status(400).json({ error: "name, email, and password are required." });
   }
-  if (!["PATIENT", "DOCTOR", "ASHA"].includes(role)) {
-    return res.status(400).json({ error: "Invalid role. Must be PATIENT, DOCTOR, or ASHA." });
+  if (!["PATIENT", "DOCTOR", "ASHA", "ADMIN"].includes(role)) {
+    return res.status(400).json({ error: "Invalid role. Must be PATIENT, DOCTOR, ASHA, or ADMIN." });
   }
   if (findUserByIdentifier(email)) {
     return res.status(409).json({ error: "An account with this email already exists." });
@@ -333,6 +361,7 @@ app.post("/api/v1/auth/register", (req, res) => {
 
   users.set(id, baseUser);
   saveStore();
+  UserModel.updateOne({ id: baseUser.id }, { $set: baseUser }, { upsert: true }).catch(() => {});
   const tokens = issueTokens(baseUser);
   res.status(201).json({ user: sanitizeUser(baseUser), ...tokens });
 });
@@ -351,12 +380,79 @@ app.post("/api/v1/auth/login", (req, res) => {
   res.json({ user: sanitizeUser(user), ...tokens });
 });
 
+// Zomato-style Selfie Face Enrollment & Passwordless Face Login
+app.post("/api/v1/auth/face-enroll", requireAuth, async (req, res) => {
+  const user = users.get(req.user.sub);
+  if (!user) return res.status(404).json({ error: "User not found" });
+  const { embedding, imageBase64 } = req.body || {};
+  let finalEmbedding = Array.isArray(embedding) ? embedding : null;
+
+  if (!finalEmbedding && imageBase64) {
+    try {
+      const mlRes = await fetch(`${ML_SERVICE_URL}/api/v1/face/extract`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ image_base64: imageBase64 }),
+      });
+      const mlData = await mlRes.json();
+      if (!mlRes.ok || !mlData.face_detected) {
+        return res.status(400).json({ error: mlData.detail || "No clear single face detected in selfie." });
+      }
+      finalEmbedding = mlData.embedding;
+    } catch (e) {
+      return res.status(502).json({ error: "Face extraction service unreachable." });
+    }
+  }
+
+  if (!finalEmbedding || finalEmbedding.length < 16) {
+    return res.status(400).json({ error: "Valid selfie image or face embedding required." });
+  }
+
+  user.faceEmbedding = finalEmbedding;
+  user.faceEnrolled = true;
+  saveStore();
+  UserModel.updateOne({ id: user.id }, { $set: { faceEmbedding: finalEmbedding, faceEnrolled: true } }).catch(() => {});
+  res.json({ status: "face_enrolled", user: sanitizeUser(user) });
+});
+
+app.post("/api/v1/auth/face-login", async (req, res) => {
+  const { identifier, email, imageBase64, embedding } = req.body || {};
+  const user = findUserByIdentifier(identifier || email);
+  if (!user) return res.status(404).json({ error: "Account not found." });
+  if (!user.faceEnrolled || !user.faceEmbedding) {
+    return res.status(400).json({ error: "Face verification not set up for this account yet. Sign in with password and enroll your selfie first." });
+  }
+
+  try {
+    const mlRes = await fetch(`${ML_SERVICE_URL}/api/v1/face/verify`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        stored_embedding: user.faceEmbedding,
+        live_image_base64: imageBase64 || null,
+        live_embedding: Array.isArray(embedding) ? embedding : null,
+      }),
+    });
+    const mlData = await mlRes.json();
+    if (!mlRes.ok || !mlData.verified) {
+      return res.status(401).json({
+        error: mlData.detail || `Face verification failed (similarity: ${mlData.similarity ?? 0}). Please try again in good lighting.`,
+      });
+    }
+    const tokens = issueTokens(user);
+    res.json({ user: sanitizeUser(user), similarity: mlData.similarity, ...tokens });
+  } catch (e) {
+    return res.status(502).json({ error: "Face verification service unreachable." });
+  }
+});
+
 app.post("/api/v1/auth/demo-switch", (req, res) => {
   const { role = "PATIENT" } = req.body || {};
   const emailMap = {
     PATIENT: "patient@arogyamesh.in",
     DOCTOR: "doctor@arogyamesh.in",
     ASHA: "asha@arogyamesh.in",
+    ADMIN: "admin@medicap.in",
   };
   const user = findUserByIdentifier(emailMap[role]);
   if (!user) return res.status(404).json({ error: "Demo user not found" });
@@ -685,7 +781,83 @@ app.get("/api/v1/sync/state", requireAuth, (_req, res) => {
   });
 });
 
+// ==================== ADMIN BROADCAST & PUSH NOTIFICATIONS ====================
+
+app.post("/api/v1/admin/broadcast", requireAuth, requireRole("ADMIN"), (req, res) => {
+  const { title, message, target = "ALL", severity = "INFO" } = req.body || {};
+  if (!title || !message) {
+    return res.status(400).json({ error: "title and message are required." });
+  }
+  const item = {
+    id: `BC-${uuidv4().slice(0, 8).toUpperCase()}`,
+    title,
+    message,
+    target,
+    severity,
+    createdBy: req.user.name,
+    createdAt: new Date().toISOString(),
+  };
+  broadcasts.unshift(item);
+  saveStore();
+  BroadcastModel.create(item).catch(() => {});
+
+  // Push immediately to all connected SSE clients (Web & Android)
+  const payload = `data: ${JSON.stringify(item)}\n\n`;
+  for (const clientRes of sseClients) {
+    try {
+      clientRes.write(payload);
+    } catch {}
+  }
+
+  res.status(201).json({ status: "broadcast_pushed", broadcast: item });
+});
+
+app.get("/api/v1/admin/overview", requireAuth, requireRole("ADMIN"), (_req, res) => {
+  res.json({
+    mongo: getMongoStatus(),
+    totalUsers: users.size,
+    totalVaults: vaults.size,
+    totalBroadcasts: broadcasts.length,
+    totalAuditLogs: auditLedger.length,
+    totalCrdtRecords: crdtRecords.size,
+    usersList: Array.from(users.values()).map((u) => ({
+      id: u.id,
+      name: u.name,
+      role: u.role,
+      email: u.email,
+      faceEnrolled: Boolean(u.faceEnrolled),
+    })),
+    broadcasts,
+  });
+});
+
+app.get("/api/v1/notifications", (req, res) => {
+  const target = String(req.query.target || "ALL").toUpperCase();
+  const filtered = broadcasts.filter((b) => b.target === "ALL" || b.target === target);
+  res.json({ notifications: filtered });
+});
+
+app.get("/api/v1/notifications/stream", (req, res) => {
+  res.setHeader("Content-Type", "text/event-stream");
+  res.setHeader("Cache-Control", "no-cache");
+  res.setHeader("Connection", "keep-alive");
+  res.flushHeaders?.();
+  sseClients.add(res);
+  req.on("close", () => sseClients.delete(res));
+});
+
 const PORT = process.env.PORT || 4000;
+connectMongo().then(async (connected) => {
+  if (connected) {
+    // Sync seeded users & broadcasts to MongoDB Atlas on boot
+    for (const u of users.values()) {
+      await UserModel.updateOne({ id: u.id }, { $set: u }, { upsert: true }).catch(() => {});
+    }
+    for (const b of broadcasts) {
+      await BroadcastModel.updateOne({ id: b.id }, { $set: b }, { upsert: true }).catch(() => {});
+    }
+  }
+});
 app.listen(PORT, () => {
-  console.log(`[ArogyaMesh API Gateway] RBAC + CRDT + Vault listening on http://localhost:${PORT}`);
+  console.log(`[Medicap API Gateway] RBAC + Atlas + FaceAuth + Broadcasts listening on http://localhost:${PORT}`);
 });

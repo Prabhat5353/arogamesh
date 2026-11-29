@@ -1,15 +1,39 @@
-import React, { useState } from "react";
-import { Activity, AlertTriangle, LogOut, Pill, ShieldAlert, LayoutGrid } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { Activity, AlertTriangle, Bell, LogOut, Pill, ShieldAlert, LayoutGrid } from "lucide-react";
 import AuthPortal from "./components/AuthPortal";
 import PatientDashboard from "./components/PatientDashboard";
 import DoctorPortal from "./components/DoctorPortal";
 import AshaPortal from "./components/AshaPortal";
-import { getAuthSession, setAuthSession } from "./utils/api";
+import AdminPortal from "./components/AdminPortal";
+import { GW_API, getAuthSession, setAuthSession } from "./utils/api";
 
 export default function App() {
   const [session, setSession] = useState(() => getAuthSession());
   const [lang, setLang] = useState("en");
-  const [patientNav, setPatientNav] = useState("dashboard"); // dashboard | medicines | interactions | emergency
+  const [patientNav, setPatientNav] = useState("dashboard");
+  const [notifications, setNotifications] = useState([]);
+  const [showNotifs, setShowNotifs] = useState(false);
+
+  useEffect(() => {
+    fetch(`${GW_API}/api/v1/notifications?target=WEB`)
+      .then((r) => r.json())
+      .then((d) => setNotifications(d.notifications || []))
+      .catch(() => {});
+
+    const es = new EventSource(`${GW_API}/api/v1/notifications/stream`);
+    es.onmessage = (ev) => {
+      try {
+        const item = JSON.parse(ev.data);
+        if (item.target === "ALL" || item.target === "WEB") {
+          setNotifications((prev) => [item, ...prev]);
+          if ("Notification" in window && Notification.permission === "granted") {
+            new Notification(item.title, { body: item.message });
+          }
+        }
+      } catch {}
+    };
+    return () => es.close();
+  }, []);
 
   const handleAuth = (data) => {
     setAuthSession(data);
@@ -92,6 +116,24 @@ export default function App() {
               <option value="te">తెలుగు (Telugu)</option>
             </select>
 
+            <button
+              onClick={() => {
+                if ("Notification" in window && Notification.permission === "default") {
+                  Notification.requestPermission();
+                }
+                setShowNotifs((v) => !v);
+              }}
+              className="relative rounded-full border border-slate-200 bg-white p-2 text-[#122b41] hover:bg-slate-50"
+              title="Broadcast Notifications"
+            >
+              <Bell className="h-4 w-4 text-[#1d868b]" />
+              {notifications.length > 0 && (
+                <span className="absolute -top-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-[#d41616] text-[10px] font-bold text-white">
+                  {notifications.length}
+                </span>
+              )}
+            </button>
+
             <div className="flex items-center gap-2 rounded-full border border-slate-200 bg-slate-50 pl-1.5 pr-3 py-1">
               <div className="flex h-7 w-7 items-center justify-center rounded-full bg-teal-100 text-xs font-bold text-[#1d868b]">
                 {user.name?.[0] || "U"}
@@ -112,6 +154,19 @@ export default function App() {
       </header>
 
       <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
+        {showNotifs && notifications.length > 0 && (
+          <div className="mb-5 rounded-2xl border border-teal-200 bg-white p-4 shadow-sm space-y-2">
+            <div className="flex items-center justify-between text-xs font-extrabold text-[#122b41]">
+              <span>Live Admin Broadcasts & Alerts</span>
+              <button onClick={() => setShowNotifs(false)} className="text-[#1d868b]">Close</button>
+            </div>
+            {notifications.slice(0, 4).map((n) => (
+              <div key={n.id} className="rounded-xl bg-teal-50/50 p-2.5 text-xs">
+                <strong className="text-[#1d868b]">{n.title}</strong> — {n.message}
+              </div>
+            ))}
+          </div>
+        )}
         {user.role === "PATIENT" && (
           <PatientDashboard
             user={user}
@@ -123,6 +178,7 @@ export default function App() {
         )}
         {user.role === "DOCTOR" && <DoctorPortal user={user} />}
         {user.role === "ASHA" && <AshaPortal user={user} />}
+        {user.role === "ADMIN" && <AdminPortal user={user} />}
       </main>
     </div>
   );

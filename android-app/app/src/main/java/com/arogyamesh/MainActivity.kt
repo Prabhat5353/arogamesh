@@ -17,6 +17,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.arogyamesh.network.BroadcastItem
+import com.arogyamesh.network.MedicapApiClient
 import com.arogyamesh.ui.AuthScreen
 import com.arogyamesh.ui.CabinetScreen
 import com.arogyamesh.ui.CanvaHomeScreen
@@ -52,6 +54,13 @@ fun ArogyaApp(vm: ArogyaViewModel = viewModel()) {
     var selectedLang by remember { mutableStateOf("en") }
     val p2pStatus by vm.p2pManager.status.collectAsState()
     val cabinetItems by vm.cabinet.collectAsState()
+    var broadcasts by remember { mutableStateOf<List<BroadcastItem>>(emptyList()) }
+
+    LaunchedEffect(session) {
+        if (session != null) {
+            broadcasts = MedicapApiClient.fetchBroadcasts()
+        }
+    }
 
     val tts = remember {
         var engine: TextToSpeech? = null
@@ -112,6 +121,19 @@ fun ArogyaApp(vm: ArogyaViewModel = viewModel()) {
         }
     ) { padding ->
         Column(modifier = Modifier.padding(padding)) {
+            broadcasts.firstOrNull()?.let { bc ->
+                Surface(
+                    color = if (bc.severity == "EMERGENCY") Color(0xFFFEF2F2) else Color(0xFFF0FDFA),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "[${bc.severity}] ${bc.title}: ${bc.message}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (bc.severity == "EMERGENCY") Color(0xFFD41616) else Color(0xFF1D868B),
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                    )
+                }
+            }
             when (selectedTab) {
                 0 -> CanvaHomeScreen(
                     userName = session?.name ?: "User",

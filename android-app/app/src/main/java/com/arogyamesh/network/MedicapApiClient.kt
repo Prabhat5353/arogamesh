@@ -31,8 +31,24 @@ data class RxLabResult(
     val detectedSalts: List<String>
 )
 
+data class BillAuditResult(
+    val totalBilled: Double,
+    val totalActualGeneric: Double,
+    val totalOverpaid: Double,
+    val overallPct: Double,
+    val itemsSummary: List<String>
+)
+
+data class BroadcastItem(
+    val id: String,
+    val title: String,
+    val message: String,
+    val severity: String
+)
+
 object MedicapApiClient {
     var customServerUrl: String = "http://127.0.0.1:8000"
+    var gwBaseUrl: String = "http://127.0.0.1:4000"
 
     private fun candidateUrls(): List<String> = listOf(
         customServerUrl.trimEnd('/'),
@@ -216,5 +232,58 @@ object MedicapApiClient {
             }
             throw lastErr ?: IllegalStateException("Assistant unreachable")
         }
+    }
+
+    suspend fun scanMedicineBill(imageBytes: ByteArray?, billText: String): Result<BillAuditResult> = withContext(Dispatchers.IO) {
+        runCatching {
+            val (conn, boundary) = openPostMultipart("/api/v1/scan-bill")
+            DataOutputStream(conn.outputStream).use { out ->
+                if (billText.isNotBlank()) {
+                    out.writeBytes("--$boundary\r\nContent-Disposition: form-data; name=\"bill_text\"\r\n\r\n")
+                    out.write(billText.toByteArray(Charsets.UTF_8))
+                    out.writeBytes("\r\n")
+                }
+                if (imageBytes != null) {
+                    out.writeBytes("--$boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"bill.jpg\"\r\nContent-Type: image/jpeg\r\n\r\n")
+                    out.write(imageBytes)
+                    out.writeBytes("\r\n")
+                }
+                out.writeBytes("--$boundary--\r\n")
+            }
+            val root = JSONObject(conn.inputStream.bufferedReader().readText())
+            val items = mutableListOf<String>()
+            val arr = root.optJSONArray("items") ?: JSONArray()
+            for (i in 0 until arr.length()) {
+                val it = arr.getJSONObject(i)
+                items.add("${it.optString("billed_name")} (${it.optString("canonical_salt")}) — Paid ₹${it.optDouble("billed_price_inr")} vs Actual ₹${it.optDouble("actual_generic_price_inr")} (Save ${it.optDouble("savings_percent")}%)")
+            }
+            BillAuditResult(
+                totalBilled = root.optDouble("total_billed_inr", 0.0),
+                totalActualGeneric = root.optDouble("total_actual_generic_inr", 0.0),
+                totalOverpaid = root.optDouble("total_overpaid_inr", 0.0),
+                overallPct = root.optDouble("overall_savings_percent", 0.0),
+                itemsSummary = items
+            )
+        }
+    }
+
+    suspend fun fetchBroadcasts(): List<BroadcastItem> = withContext(Dispatchers.IO) {
+        for (gw in listOf(gwBaseUrl, "http://127.0.0.1:4000", "http://10.0.2.2:4000").distinct()) {
+            try {
+                val conn = (URL("$gw/api/v1/notifications?target=ANDROID").openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 2500
+                    readTimeout = 4000
+                }
+                val root = JSONObject(conn.inputStream.bufferedReader().readText())
+                val arr = root.optJSONArray("notifications") ?: JSONArray()
+                val out = mutableListOf<BroadcastItem>()
+                for (i in 0 until arr.length()) {
+                    val b = arr.getJSONObject(i)
+                    out.add(BroadcastItem(b.optString("id"), b.optString("title"), b.optString("message"), b.optString("severity")))
+                }
+                return@withContext out
+            } catch (_: Exception) {}
+        }
+        emptyList()
     }
 }

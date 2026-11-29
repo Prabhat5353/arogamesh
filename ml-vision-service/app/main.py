@@ -9,6 +9,7 @@ from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
+from app.bill_auditor import audit_medicine_bill
 from app.clinical_engine import (
     answer_clinical_question,
     build_doctor_like_summary,
@@ -22,6 +23,7 @@ from app.clinical_engine import (
     synthesize_tts_fast,
     verify_salts_online_rxnorm_openfda,
 )
+from app.face_auth import extract_face_embedding, verify_face
 from app.ocr_ner import extract_pharma_entities, reload_ner_model, run_ocr
 from app.offline_slm import offline_slm
 from app.preprocessor import preprocess_strip_dual, preprocess_strip_image
@@ -252,6 +254,50 @@ class AssistantRequest(BaseModel):
 @app.post("/api/v1/assistant/chat")
 async def api_assistant_chat(req: AssistantRequest):
     return await answer_clinical_question(req.question, req.lang, req.active_salts)
+
+
+class FaceExtractRequest(BaseModel):
+    image_base64: str
+
+
+class FaceVerifyRequest(BaseModel):
+    stored_embedding: list[float]
+    live_image_base64: Optional[str] = None
+    live_embedding: Optional[list[float]] = None
+
+
+@app.post("/api/v1/face/extract")
+def api_face_extract(req: FaceExtractRequest):
+    try:
+        return extract_face_embedding(req.image_base64)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.post("/api/v1/face/verify")
+def api_face_verify(req: FaceVerifyRequest):
+    try:
+        return verify_face(req.stored_embedding, req.live_image_base64, req.live_embedding)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.post("/api/v1/scan-bill")
+async def api_scan_bill(
+    file: Optional[UploadFile] = File(None),
+    bill_text: Optional[str] = Form(None),
+):
+    raw_text = (bill_text or "").strip()
+    ocr_lines: list[str] = []
+    if file is not None:
+        img_bytes = await file.read()
+        enhanced, orig = preprocess_strip_dual(img_bytes)
+        detected_text, ocr_lines = run_ocr(enhanced, fallback_img=orig)
+        if ocr_lines:
+            raw_text = f"{raw_text}\n" + "\n".join(ocr_lines) if raw_text else "\n".join(ocr_lines)
+    if not raw_text:
+        raise HTTPException(status_code=400, detail="Provide a bill photo or bill_text.")
+    return audit_medicine_bill(raw_text, ocr_lines=ocr_lines if ocr_lines else None)
 
 
 @app.post("/api/v1/tts")
