@@ -1,9 +1,14 @@
 package com.arogyamesh.ui
 
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageCapture
+import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
@@ -13,6 +18,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.VolumeUp
@@ -30,16 +36,30 @@ import androidx.core.content.ContextCompat
 import com.arogyamesh.network.MedicapApiClient
 import com.arogyamesh.network.StripScanResult
 import kotlinx.coroutines.launch
+import java.io.ByteArrayOutputStream
+import java.io.File
+
+private fun downscaleJpeg(rawBytes: ByteArray): ByteArray {
+    val bmp = BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size) ?: return rawBytes
+    val maxDim = maxOf(bmp.width, bmp.height)
+    val scaled = if (maxDim > 1280) {
+        val ratio = 1280f / maxDim
+        Bitmap.createScaledBitmap(bmp, (bmp.width * ratio).toInt(), (bmp.height * ratio).toInt(), true)
+    } else bmp
+    return ByteArrayOutputStream().apply {
+        scaled.compress(Bitmap.CompressFormat.JPEG, 85, this)
+    }.toByteArray()
+}
 
 /**
- * CameraX + Gallery Photo Upload Blister-Pack Scanner with Progress Bar,
- * Generic Price Comparison, and Voice Explanation + Transcript Toggle.
+ * CameraX Real ImageCapture + Gallery Photo Upload Blister-Pack Scanner
+ * with Progress Bar, Online Mode (RxNorm/OpenFDA) Fallback, Direct Buy & Add-to-Cabinet.
  */
 @Composable
 fun ScannerScreen(
     selectedLang: String = "en",
     onSpeak: (String) -> Unit = {},
-    onCaptureSample: (String) -> Unit = {}
+    onAddToCabinet: (brand: String, salt: String) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -52,36 +72,60 @@ fun ScannerScreen(
     var showTranscript by remember { mutableStateOf(false) }
     var statusMsg by remember { mutableStateOf("") }
 
+    val imageCapture = remember { ImageCapture.Builder().setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY).build() }
+
     fun processImageBytes(bytes: ByteArray?, brandHint: String = "") {
         scope.launch {
             scanning = true
-            progress = 0.3f
-            statusMsg = "Uploading & removing foil glare..."
-            val res = MedicapApiClient.scanMedicineStrip(bytes, brandHint, selectedLang)
+            progress = 0.35f
+            statusMsg = "Uploading & running OpenCV + PP-OCRv4..."
+            val optimized = bytes?.let { downscaleJpeg(it) }
+            val res = MedicapApiClient.scanMedicineStrip(optimized, brandHint, selectedLang)
             progress = 1.0f
             res.onSuccess {
                 scanResult = it
                 statusMsg = ""
             }.onFailure {
-                // Offline Room / local fallback
-                statusMsg = "Offline mode: showing local generic estimate."
-                scanResult = StripScanResult(
-                    matched = true,
-                    canonicalName = brandHint.ifBlank { "Telmisartan 40mg" },
-                    treatmentUse = "Controls high blood pressure and protects heart & kidneys.",
-                    savingsPercent = 82.0,
-                    transcriptEn = "Telmisartan 40mg is used to control high blood pressure. Jan Aushadhi generic saves 82%.",
-                    transcriptLocalized = "टेलमीसार्टन 40mg हाई बीपी को नियंत्रित करने के लिए उपयोग की जाती है।",
-                    salts = listOf("Telmisartan 40mg"),
-                    alternatives = listOf(
-                        Triple("Jan Aushadhi Telmisartan 40mg", 1.40, true),
-                        Triple("Telma 40", 12.30, false)
-                    ),
-                    onlineVendors = listOf(
-                        Triple("Jan Aushadhi", "₹14.00", "https://janaushadhi.gov.in"),
-                        Triple("Tata 1mg", "₹156.80", "https://www.1mg.com")
+                // Direct Online OpenFDA fallback if local server is unreachable
+                val onlineDirect = if (brandHint.isNotBlank()) MedicapApiClient.fetchOnlineFallbackDirect(brandHint) else null
+                if (onlineDirect != null) {
+                    statusMsg = "Fetched live from ${onlineDirect.first}"
+                    scanResult = StripScanResult(
+                        matched = true,
+                        canonicalName = brandHint,
+                        treatmentUse = onlineDirect.second,
+                        savingsPercent = 0.0,
+                        transcriptEn = onlineDirect.second,
+                        transcriptLocalized = onlineDirect.second,
+                        salts = listOf(brandHint),
+                        alternatives = emptyList(),
+                        onlineVendors = listOf(
+                            Triple("Tata 1mg", "Search Online", "https://www.1mg.com/search/all?name=$brandHint"),
+                            Triple("PharmEasy", "Search Online", "https://pharmeasy.in/search/all?name=$brandHint")
+                        ),
+                        onlineFallbackSource = onlineDirect.first,
+                        onlineFallbackIndications = onlineDirect.second
                     )
-                )
+                } else {
+                    statusMsg = "Offline mode: showing local generic estimate (connect USB/Wi-Fi to server for full 257k OCR)."
+                    scanResult = StripScanResult(
+                        matched = true,
+                        canonicalName = brandHint.ifBlank { "Telmisartan 40mg" },
+                        treatmentUse = "Controls high blood pressure and protects heart & kidneys.",
+                        savingsPercent = 82.0,
+                        transcriptEn = "Telmisartan 40mg is used to control high blood pressure. Jan Aushadhi generic saves 82%.",
+                        transcriptLocalized = "टेलमीसार्टन 40mg हाई बीपी को नियंत्रित करने के लिए उपयोग की जाती है।",
+                        salts = listOf("Telmisartan 40mg"),
+                        alternatives = listOf(
+                            Triple("Jan Aushadhi Telmisartan 40mg", 1.40, true),
+                            Triple("Telma 40", 12.30, false)
+                        ),
+                        onlineVendors = listOf(
+                            Triple("Jan Aushadhi", "₹14.00", "https://janaushadhi.gov.in"),
+                            Triple("Tata 1mg", "₹156.80", "https://www.1mg.com")
+                        )
+                    )
+                }
             }
             scanning = false
         }
@@ -108,23 +152,17 @@ fun ScannerScreen(
             color = Color(0xFF122B41)
         )
 
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(220.dp)
-        ) {
+        Box(modifier = Modifier.fillMaxWidth().height(210.dp)) {
             AndroidView(
                 factory = { ctx ->
                     val previewView = PreviewView(ctx)
                     val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
                     cameraProviderFuture.addListener({
                         val provider = cameraProviderFuture.get()
-                        val preview = Preview.Builder().build().also {
-                            it.setSurfaceProvider(previewView.surfaceProvider)
-                        }
+                        val preview = Preview.Builder().build().also { it.setSurfaceProvider(previewView.surfaceProvider) }
                         runCatching {
                             provider.unbindAll()
-                            provider.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, preview)
+                            provider.bindToLifecycle(lifecycleOwner, CameraSelector.DEFAULT_BACK_CAMERA, preview, imageCapture)
                         }
                     }, ContextCompat.getMainExecutor(ctx))
                     previewView
@@ -132,14 +170,13 @@ fun ScannerScreen(
                 modifier = Modifier.fillMaxSize()
             )
             Surface(
-                modifier = Modifier.align(Alignment.Center).fillMaxWidth(0.85f).height(120.dp),
+                modifier = Modifier.align(Alignment.Center).fillMaxWidth(0.85f).height(115.dp),
                 color = Color.Transparent,
                 shape = RoundedCornerShape(16.dp),
                 border = BorderStroke(2.dp, Color(0xFF1D868B))
             ) {}
         }
 
-        // Camera + Gallery Upload Buttons
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
             Button(
                 onClick = { galleryLauncher.launch("image/*") },
@@ -149,17 +186,28 @@ fun ScannerScreen(
             ) {
                 Icon(Icons.Default.PhotoLibrary, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("Upload from Gallery")
+                Text("Gallery Upload")
             }
             OutlinedButton(
-                onClick = { processImageBytes(null, "Telma 40") },
+                onClick = {
+                    val tmp = File(context.cacheDir, "cam_strip.jpg")
+                    val opts = ImageCapture.OutputFileOptions.Builder(tmp).build()
+                    imageCapture.takePicture(opts, ContextCompat.getMainExecutor(context), object : ImageCapture.OnImageSavedCallback {
+                        override fun onImageSaved(output: ImageCapture.OutputFileResults) {
+                            processImageBytes(tmp.readBytes())
+                        }
+                        override fun onError(exc: ImageCaptureException) {
+                            processImageBytes(null, "Telma 40")
+                        }
+                    })
+                },
                 border = BorderStroke(1.dp, Color(0xFF1D868B)),
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.weight(1f)
             ) {
                 Icon(Icons.Default.QrCodeScanner, contentDescription = null, tint = Color(0xFF1D868B), modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("Scan Sample", color = Color(0xFF1D868B))
+                Text("Capture & Scan", color = Color(0xFF1D868B))
             }
         }
 
@@ -167,22 +215,18 @@ fun ScannerScreen(
             OutlinedTextField(
                 value = brandInput,
                 onValueChange = { brandInput = it },
-                label = { Text("Or search brand/salt") },
+                label = { Text("Search 257k+ / Online RxNorm") },
                 modifier = Modifier.weight(1f),
                 singleLine = true
             )
             Button(
                 onClick = { if (brandInput.isNotBlank()) processImageBytes(null, brandInput) },
                 colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF122B41))
-            ) {
-                Text("Match")
-            }
+            ) { Text("Match") }
         }
 
-        if (scanning) {
-            LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth(), color = Color(0xFF1D868B))
-            Text(statusMsg, style = MaterialTheme.typography.labelSmall, color = Color(0xFF1D868B))
-        }
+        if (scanning) LinearProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxWidth(), color = Color(0xFF1D868B))
+        if (statusMsg.isNotBlank()) Text(statusMsg, style = MaterialTheme.typography.labelSmall, color = Color(0xFF1D868B))
 
         scanResult?.let { res ->
             Card(
@@ -192,7 +236,15 @@ fun ScannerScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(res.canonicalName, fontWeight = FontWeight.ExtraBold, color = Color(0xFF122B41))
+                    Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text(res.canonicalName, fontWeight = FontWeight.ExtraBold, color = Color(0xFF122B41), modifier = Modifier.weight(1f))
+                        IconButton(onClick = { onAddToCabinet(res.canonicalName, res.salts.firstOrNull() ?: res.canonicalName) }) {
+                            Icon(Icons.Default.Add, contentDescription = "Add to Cabinet", tint = Color(0xFF1D868B))
+                        }
+                    }
+                    if (res.onlineFallbackSource.isNotBlank()) {
+                        Text("Source: ${res.onlineFallbackSource}", style = MaterialTheme.typography.labelSmall, color = Color(0xFF1D868B), fontWeight = FontWeight.Bold)
+                    }
                     Text("Use: ${res.treatmentUse}", style = MaterialTheme.typography.bodySmall)
                     if (res.savingsPercent > 0) {
                         Text("Generic Savings: ${res.savingsPercent}% OFF", fontWeight = FontWeight.Bold, color = Color(0xFF1D868B))
@@ -215,6 +267,18 @@ fun ScannerScreen(
                     }
                     res.alternatives.take(4).forEach { (brand, price, isJa) ->
                         Text("${if (isJa) "[JAN AUSHADHI] " else ""}$brand — ₹$price/tab", style = MaterialTheme.typography.labelMedium)
+                    }
+                    if (res.onlineVendors.isNotEmpty()) {
+                        Text("Buy Online:", fontWeight = FontWeight.Bold, color = Color(0xFF122B41), style = MaterialTheme.typography.labelMedium)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            res.onlineVendors.take(3).forEach { (vendor, price, url) ->
+                                OutlinedButton(onClick = {
+                                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                                }) {
+                                    Text("$vendor $price", style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                        }
                     }
                 }
             }

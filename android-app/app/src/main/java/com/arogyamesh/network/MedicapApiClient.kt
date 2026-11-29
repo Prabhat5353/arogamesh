@@ -4,10 +4,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
 import java.util.UUID
 
 data class StripScanResult(
@@ -18,8 +18,10 @@ data class StripScanResult(
     val transcriptEn: String,
     val transcriptLocalized: String,
     val salts: List<String>,
-    val alternatives: List<Triple<String, Double, Boolean>>, // brand, unitPrice, isJanAushadhi
-    val onlineVendors: List<Triple<String, String, String>> // platform, priceLabel, buyUrl
+    val alternatives: List<Triple<String, Double, Boolean>>,
+    val onlineVendors: List<Triple<String, String, String>>,
+    val onlineFallbackSource: String = "",
+    val onlineFallbackIndications: String = ""
 )
 
 data class RxLabResult(
@@ -30,8 +32,50 @@ data class RxLabResult(
 )
 
 object MedicapApiClient {
-    // Default emulator host; can be changed in UI for physical device over LAN/adb reverse
-    var mlBaseUrl: String = "http://10.0.2.2:8000"
+    var customServerUrl: String = "http://127.0.0.1:8000"
+
+    private fun candidateUrls(): List<String> = listOf(
+        customServerUrl.trimEnd('/'),
+        "http://127.0.0.1:8000",
+        "http://10.0.2.2:8000"
+    ).distinct()
+
+    private fun openPostMultipart(path: String): Pair<HttpURLConnection, String> {
+        var lastErr: Exception? = null
+        val boundary = "----MedicapBoundary${UUID.randomUUID()}"
+        for (base in candidateUrls()) {
+            try {
+                val conn = (URL("$base$path").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    doOutput = true
+                    connectTimeout = 3500
+                    readTimeout = 20000
+                    setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
+                }
+                conn.connect()
+                return conn to boundary
+            } catch (e: Exception) {
+                lastErr = e
+            }
+        }
+        throw lastErr ?: IllegalStateException("Backend unreachable")
+    }
+
+    suspend fun fetchOnlineFallbackDirect(query: String): Pair<String, String>? = withContext(Dispatchers.IO) {
+        runCatching {
+            val token = URLEncoder.encode(query.trim().split(" ").first(), "UTF-8")
+            val conn = (URL("https://api.fda.gov/drug/label.json?search=openfda.generic_name:$token&limit=1").openConnection() as HttpURLConnection).apply {
+                connectTimeout = 4500
+                readTimeout = 5000
+            }
+            val root = JSONObject(conn.inputStream.bufferedReader().readText())
+            val res = root.getJSONArray("results").getJSONObject(0)
+            val ind = res.optJSONArray("indications_and_usage")?.optString(0)
+                ?: res.optJSONArray("purpose")?.optString(0)
+                ?: "Online FDA clinical label found."
+            "OpenFDA Online Mode" to ind.take(320)
+        }.getOrNull()
+    }
 
     suspend fun scanMedicineStrip(
         imageBytes: ByteArray?,
@@ -39,15 +83,7 @@ object MedicapApiClient {
         lang: String = "en"
     ): Result<StripScanResult> = withContext(Dispatchers.IO) {
         runCatching {
-            val boundary = "----MedicapBoundary${UUID.randomUUID()}"
-            val conn = (URL("$mlBaseUrl/api/v1/scan-medicine").openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                doOutput = true
-                connectTimeout = 8000
-                readTimeout = 20000
-                setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
-            }
-
+            val (conn, boundary) = openPostMultipart("/api/v1/scan-medicine")
             DataOutputStream(conn.outputStream).use { out ->
                 fun writeField(name: String, value: String) {
                     out.writeBytes("--$boundary\r\n")
@@ -68,12 +104,12 @@ object MedicapApiClient {
                 out.writeBytes("--$boundary--\r\n")
             }
 
-            val text = conn.inputStream.bufferedReader().readText()
-            val root = JSONObject(text)
+            val root = JSONObject(conn.inputStream.bufferedReader().readText())
             val cm = root.optJSONObject("clinical_match") ?: JSONObject()
             val matched = cm.optBoolean("matched", false)
             val saltInfo = cm.optJSONObject("salt_info") ?: JSONObject()
             val vt = root.optJSONObject("voice_transcript") ?: JSONObject()
+            val onlineFb = root.optJSONObject("online_fallback_info")
 
             val alts = mutableListOf<Triple<String, Double, Boolean>>()
             val altArr = cm.optJSONArray("alternatives") ?: JSONArray()
@@ -95,14 +131,16 @@ object MedicapApiClient {
 
             StripScanResult(
                 matched = matched,
-                canonicalName = saltInfo.optString("canonical_name", brandHint.ifBlank { "Scanned Medicine" }),
-                treatmentUse = saltInfo.optString(if (lang == "hi") "purpose_hi" else "purpose_en", "Consult doctor or search brand."),
+                canonicalName = saltInfo.optString("canonical_name", onlineFb?.optString("name") ?: brandHint.ifBlank { "Scanned Medicine" }),
+                treatmentUse = saltInfo.optString(if (lang == "hi") "purpose_hi" else "purpose_en", onlineFb?.optString("indications") ?: "Consult doctor or search brand."),
                 savingsPercent = cm.optDouble("savings_percent", 0.0),
-                transcriptEn = vt.optString("en", ""),
+                transcriptEn = vt.optString("en", onlineFb?.optString("indications") ?: ""),
                 transcriptLocalized = vt.optString("selected_text", vt.optString("hi", "")),
                 salts = salts,
                 alternatives = alts,
-                onlineVendors = vendors
+                onlineVendors = vendors,
+                onlineFallbackSource = onlineFb?.optString("source") ?: "",
+                onlineFallbackIndications = onlineFb?.optString("indications") ?: ""
             )
         }
     }
@@ -112,15 +150,7 @@ object MedicapApiClient {
         rxText: String
     ): Result<RxLabResult> = withContext(Dispatchers.IO) {
         runCatching {
-            val boundary = "----MedicapRxBoundary${UUID.randomUUID()}"
-            val conn = (URL("$mlBaseUrl/api/v1/scan-prescription").openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                doOutput = true
-                connectTimeout = 8000
-                readTimeout = 20000
-                setRequestProperty("Content-Type", "multipart/form-data; boundary=$boundary")
-            }
-
+            val (conn, boundary) = openPostMultipart("/api/v1/scan-prescription")
             DataOutputStream(conn.outputStream).use { out ->
                 fun writeField(name: String, value: String) {
                     out.writeBytes("--$boundary\r\n")
@@ -166,17 +196,25 @@ object MedicapApiClient {
 
     suspend fun askAssistant(question: String, lang: String): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
-            val conn = (URL("$mlBaseUrl/api/v1/assistant/chat").openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                doOutput = true
-                connectTimeout = 6000
-                readTimeout = 15000
-                setRequestProperty("Content-Type", "application/json")
+            var lastErr: Exception? = null
+            for (base in candidateUrls()) {
+                try {
+                    val conn = (URL("$base/api/v1/assistant/chat").openConnection() as HttpURLConnection).apply {
+                        requestMethod = "POST"
+                        doOutput = true
+                        connectTimeout = 3500
+                        readTimeout = 15000
+                        setRequestProperty("Content-Type", "application/json")
+                    }
+                    val body = JSONObject().put("question", question).put("lang", lang).toString()
+                    conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+                    val root = JSONObject(conn.inputStream.bufferedReader().readText())
+                    return@runCatching if (lang == "en") root.optString("answer_en") else root.optString("answer_localized")
+                } catch (e: Exception) {
+                    lastErr = e
+                }
             }
-            val body = JSONObject().put("question", question).put("lang", lang).toString()
-            conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-            val root = JSONObject(conn.inputStream.bufferedReader().readText())
-            if (lang == "en") root.optString("answer_en") else root.optString("answer_localized")
+            throw lastErr ?: IllegalStateException("Assistant unreachable")
         }
     }
 }

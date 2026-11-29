@@ -602,6 +602,31 @@ export default function PatientDashboard({ user, onUserUpdate, lang, activeNav =
                 </div>
               )}
 
+              {!scanResult.clinical_match?.matched && scanResult.online_fallback_info && (
+                <div className="rounded-2xl border border-teal-200 bg-teal-50/50 p-4 text-xs text-[#122b41] space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="font-extrabold text-sm text-[#1d868b]">
+                      {scanResult.online_fallback_info.name} (RxCUI: {scanResult.online_fallback_info.rxnorm_cui})
+                    </span>
+                    <span className="rounded-full bg-[#1d868b] px-2.5 py-0.5 text-[10px] font-bold text-white">
+                      {scanResult.online_fallback_info.source}
+                    </span>
+                  </div>
+                  <p><strong>Indications / Use: </strong>{scanResult.online_fallback_info.indications}</p>
+                  {scanResult.online_fallback_info.warnings && (
+                    <p className="text-amber-800"><strong>Warnings: </strong>{scanResult.online_fallback_info.warnings}</p>
+                  )}
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <a href={scanResult.online_fallback_info.search_url_1mg} target="_blank" rel="noreferrer" className="rounded-lg bg-[#1d868b] px-3 py-1.5 font-bold text-white">
+                      View on Tata 1mg
+                    </a>
+                    <a href={scanResult.online_fallback_info.search_url_pharmeasy} target="_blank" rel="noreferrer" className="rounded-lg border border-[#1d868b] bg-white px-3 py-1.5 font-bold text-[#1d868b]">
+                      View on PharmEasy
+                    </a>
+                  </div>
+                </div>
+              )}
+
               {!scanResult.clinical_match?.matched && (
                 <div className="rounded-xl border border-amber-200 bg-amber-50/70 p-4 text-xs text-[#122b41] space-y-2">
                   <div className="font-bold">Could not auto-match this strip in the 257k+ database.</div>

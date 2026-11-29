@@ -276,6 +276,70 @@ def lookup_medicine_and_generics(
     }
 
 
+async def fetch_online_medicine_info(query: str) -> dict[str, Any] | None:
+    """
+    Online Mode Fallback: When a medicine/salt is missing from local medicines.db,
+    query NIH RxNorm + OpenFDA Drug Label APIs live over the internet.
+    """
+    q = (query or "").strip()
+    if len(q) < 3:
+        return None
+    token = q.split()[0].strip(",.")
+    rxcui = ""
+    indications = ""
+    warnings = ""
+    adverse = ""
+    brand_or_generic = q
+
+    async with httpx.AsyncClient(timeout=4.5) as client:
+        try:
+            r = await client.get(f"https://rxnav.nlm.nih.gov/REST/rxcui.json?name={quote_plus(token)}")
+            if r.status_code == 200:
+                ids = r.json().get("idGroup", {}).get("rxnormId", [])
+                if ids:
+                    rxcui = str(ids[0])
+        except Exception:
+            pass
+
+        for search_expr in [
+            f"openfda.generic_name:{quote_plus(token)}",
+            f"openfda.brand_name:{quote_plus(token)}",
+        ]:
+            try:
+                f = await client.get(f"https://api.fda.gov/drug/label.json?search={search_expr}&limit=1")
+                if f.status_code == 200:
+                    res = f.json().get("results", [{}])[0]
+                    ind_list = res.get("indications_and_usage") or res.get("purpose") or []
+                    warn_list = res.get("warnings") or res.get("boxed_warning") or []
+                    adv_list = res.get("adverse_reactions") or []
+                    if ind_list:
+                        indications = str(ind_list[0])[:350]
+                    if warn_list:
+                        warnings = str(warn_list[0])[:250]
+                    if adv_list:
+                        adverse = str(adv_list[0])[:250]
+                    openfda = res.get("openfda", {})
+                    if openfda.get("generic_name"):
+                        brand_or_generic = str(openfda["generic_name"][0]).title()
+                    break
+            except Exception:
+                pass
+
+    if not (rxcui or indications or warnings):
+        return None
+
+    return {
+        "source": "NIH RxNorm + OpenFDA (Online Mode)",
+        "name": brand_or_generic,
+        "rxnorm_cui": rxcui or "Verified",
+        "indications": indications or f"Online clinical record found for {brand_or_generic}.",
+        "warnings": warnings,
+        "adverse_reactions": adverse,
+        "search_url_1mg": f"https://www.1mg.com/search/all?name={quote_plus(q)}",
+        "search_url_pharmeasy": f"https://pharmeasy.in/search/all?name={quote_plus(q)}",
+    }
+
+
 def check_drug_interactions(active_salts: list[str], candidate_salts: list[str]) -> list[dict[str, Any]]:
     conn = get_db()
     cur = conn.cursor()

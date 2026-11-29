@@ -5,7 +5,7 @@ import androidx.room.*
 @Entity(tableName = "user_session")
 data class UserSessionEntity(
     @PrimaryKey val userId: String,
-    val role: String, // PATIENT, DOCTOR, ASHA
+    val role: String,
     val name: String,
     val email: String,
     val bloodGroup: String,
@@ -13,6 +13,14 @@ data class UserSessionEntity(
     val offlinePinHash: String,
     val accessToken: String,
     val refreshToken: String
+)
+
+@Entity(tableName = "cabinet_items")
+data class CabinetItemEntity(
+    @PrimaryKey val id: String,
+    val brandName: String,
+    val saltName: String,
+    val releaseType: String = "IR"
 )
 
 @Entity(tableName = "generic_salts")
@@ -48,6 +56,15 @@ interface ArogyaDao {
     @Query("DELETE FROM user_session")
     suspend fun clearSession()
 
+    @Query("SELECT * FROM cabinet_items")
+    suspend fun getCabinetItems(): List<CabinetItemEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun addCabinetItem(item: CabinetItemEntity)
+
+    @Query("DELETE FROM cabinet_items WHERE id = :id")
+    suspend fun deleteCabinetItem(id: String)
+
     @Query("SELECT * FROM generic_salts WHERE canonicalName LIKE '%' || :query || '%' LIMIT 20")
     suspend fun searchSalts(query: String): List<GenericSaltEntity>
 
@@ -65,8 +82,8 @@ interface ArogyaDao {
 }
 
 @Database(
-    entities = [UserSessionEntity::class, GenericSaltEntity::class, TriageDeltaEntity::class],
-    version = 2,
+    entities = [UserSessionEntity::class, CabinetItemEntity::class, GenericSaltEntity::class, TriageDeltaEntity::class],
+    version = 3,
     exportSchema = false
 )
 abstract class ArogyaDatabase : RoomDatabase() {

@@ -18,6 +18,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.arogyamesh.ui.AuthScreen
+import com.arogyamesh.ui.CabinetScreen
 import com.arogyamesh.ui.CanvaHomeScreen
 import com.arogyamesh.ui.EmergencyLockCard
 import com.arogyamesh.ui.LabRxScreen
@@ -50,7 +51,7 @@ fun ArogyaApp(vm: ArogyaViewModel = viewModel()) {
     var selectedTab by remember { mutableIntStateOf(0) }
     var selectedLang by remember { mutableStateOf("en") }
     val p2pStatus by vm.p2pManager.status.collectAsState()
-    val salts by vm.salts.collectAsState()
+    val cabinetItems by vm.cabinet.collectAsState()
 
     val tts = remember {
         var engine: TextToSpeech? = null
@@ -126,7 +127,8 @@ fun ArogyaApp(vm: ArogyaViewModel = viewModel()) {
                     onSpeak = { msg ->
                         tts.language = if (selectedLang == "en") Locale.US else Locale(selectedLang, "IN")
                         tts.speak(msg, TextToSpeech.QUEUE_FLUSH, null, "am2")
-                    }
+                    },
+                    onAddToCabinet = { brand, salt -> vm.addToCabinet(brand, salt) }
                 )
                 2 -> LabRxScreen(
                     onSpeak = { msg ->
@@ -134,17 +136,11 @@ fun ArogyaApp(vm: ArogyaViewModel = viewModel()) {
                         tts.speak(msg, TextToSpeech.QUEUE_FLUSH, null, "am3")
                     }
                 )
-                3 -> Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Family Medicine Cabinet & Govt Schemes (Offline Room DB)", style = MaterialTheme.typography.titleMedium)
-                    salts.forEach { s ->
-                        Card(modifier = Modifier.fillMaxWidth()) {
-                            Column(modifier = Modifier.padding(12.dp)) {
-                                Text(s.canonicalName, style = MaterialTheme.typography.titleSmall)
-                                Text("Jan Aushadhi: ${s.janAushadhiBrand} (₹${s.unitPriceInr}/tab)")
-                            }
-                        }
-                    }
-                }
+                3 -> CabinetScreen(
+                    cabinetItems = cabinetItems,
+                    onAdd = { brand, salt -> vm.addToCabinet(brand, salt) },
+                    onDelete = { id -> vm.deleteFromCabinet(id) }
+                )
                 4 -> Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("Offline P2P Mesh Status: $p2pStatus", style = MaterialTheme.typography.titleSmall)
                     Button(

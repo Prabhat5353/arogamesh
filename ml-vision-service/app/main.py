@@ -13,6 +13,7 @@ from app.clinical_engine import (
     answer_clinical_question,
     build_doctor_like_summary,
     check_drug_interactions,
+    fetch_online_medicine_info,
     find_nearby_jan_aushadhi,
     get_db,
     lookup_medicine_and_generics,
@@ -134,10 +135,17 @@ async def scan_medicine(
             elif lang == "en":
                 tts_en = tts_selected
 
+    # Online Mode Fallback if local 257k DB did not match
+    online_fallback_info = None
+    if not match_res.get("matched"):
+        query_term = brand_hint or (extracted["brand_candidates"][0] if extracted.get("brand_candidates") else raw_text)
+        online_fallback_info = await fetch_online_medicine_info(query_term)
+
     return {
         "extracted": extracted,
         "ocr_lines": ocr_lines,
         "clinical_match": match_res,
+        "online_fallback_info": online_fallback_info,
         "ddi_alerts": ddi_alerts,
         "nearby_jan_aushadhi_stores": nearby_stores[:5],
         "voice_transcript": voice_transcript,
