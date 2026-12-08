@@ -561,7 +561,7 @@ app.get("/api/v1/patient/records", requireAuth, requireRole("PATIENT"), (req, re
   res.json({ medicalRecords: user?.medicalRecords || [] });
 });
 
-// Doctor Lookup of Patient Past Treatment & Health Issues via Shared UID or QR Token
+// Doctor Lookup of Patient Past Treatment & Health Issues via Shared UID or QR Token (across any doctor/hospital/ASHA)
 app.get("/api/v1/doctor/patient-history/:uidOrQr", requireAuth, requireRole("DOCTOR"), (req, res) => {
   const key = decodeURIComponent(req.params.uidOrQr || "").trim();
   let patient = users.get(key);
@@ -577,17 +577,21 @@ app.get("/api/v1/doctor/patient-history/:uidOrQr", requireAuth, requireRole("DOC
     return res.status(404).json({ error: "Patient UID / QR not found." });
   }
   const patientRx = prescriptions.filter((p) => p.patientId === patient.id);
+  const ashaRecords = villagePatients.filter((vp) => vp.patientId === patient.id);
   res.json({
     patient: {
       id: patient.id,
       name: patient.name,
       age: patient.age,
       bloodGroup: patient.bloodGroup,
+      qrToken: patient.qrToken,
+      faceEnrolled: Boolean(patient.faceEnrolled),
       allergies: patient.allergies || [],
       emergencyContacts: patient.emergencyContacts || [],
       cabinet: patient.cabinet || [],
       medicalRecords: patient.medicalRecords || [],
       doctorPrescriptions: patientRx,
+      ashaTriageRecords: ashaRecords,
     },
   });
 });
@@ -750,6 +754,132 @@ app.post("/api/v1/asha/village-patients", requireAuth, requireRole("ASHA"), (req
   villagePatients.unshift(rec);
   saveStore();
   res.status(201).json({ patient: rec, villagePatients });
+});
+
+// ASHA Worker: Create full Patient Account + Past Treatment/Meds + Selfie Face Enrollment (for passwordless selfie login)
+app.post("/api/v1/asha/register-patient", requireAuth, requireRole("ASHA"), async (req, res) => {
+  const {
+    name,
+    email,
+    phone = "",
+    password = "Patient@123",
+    pin = "1234",
+    age = 35,
+    bloodGroup = "O+",
+    allergies = [],
+    village = "Rampur Kalan",
+    pastTreatment = "",
+    pastMedicines = "",
+    hospitalOrDoctor = "PHC / Community Clinic",
+    imageBase64 = "",
+  } = req.body || {};
+
+  if (!name || !email) {
+    return res.status(400).json({ error: "Patient name and email/phone identifier are required." });
+  }
+  if (findUserByIdentifier(email)) {
+    return res.status(409).json({ error: "A patient account with this email already exists." });
+  }
+
+  let faceEmbedding = null;
+  let faceEnrolled = false;
+  if (imageBase64) {
+    try {
+      const mlRes = await fetch(`${ML_SERVICE_URL}/api/v1/face/extract`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ image_base64: imageBase64 }),
+      });
+      const mlData = await mlRes.json();
+      if (mlRes.ok && mlData.face_detected) {
+        faceEmbedding = mlData.embedding;
+        faceEnrolled = true;
+      }
+    } catch {}
+  }
+
+  const id = `PAT-${uuidv4().slice(0, 8).toUpperCase()}`;
+  const qrToken = `BG-QR-${id}`;
+  const keyHex = crypto.randomBytes(32).toString("hex");
+  const medList = String(pastMedicines || "").split(",").map((s) => s.trim()).filter(Boolean);
+
+  const patientUser = {
+    id,
+    role: "PATIENT",
+    name,
+    email: email.toLowerCase(),
+    phone,
+    age: Number(age) || 35,
+    bloodGroup,
+    allergies: Array.isArray(allergies) ? allergies : String(allergies).split(",").map((s) => s.trim()).filter(Boolean),
+    emergencyContacts: [phone || "ASHA PHC Contact"],
+    preferredLang: "hi",
+    passwordHash: hashPassword(password),
+    pinHash: hashPin(pin),
+    qrToken,
+    faceEmbedding,
+    faceEnrolled,
+    registeredByAsha: req.user.sub,
+    village,
+    familyProfiles: [{ id: "fam-self", relation: "Self", name, age: Number(age) || 35, bloodGroup }],
+    medicalRecords: pastTreatment || medList.length
+      ? [{
+          id: `REC-${uuidv4().slice(0, 8).toUpperCase()}`,
+          type: "PAST_TREATMENT",
+          title: `Past Treatment (${hospitalOrDoctor})`,
+          rawText: `Treatment: ${pastTreatment}\nMedicines: ${pastMedicines}`,
+          detectedSalts: medList,
+          labFindings: [],
+          doctorSummary: `${pastTreatment} — Recorded by ASHA Worker (${req.user.name})`,
+          hospital: hospitalOrDoctor,
+          createdAt: new Date().toISOString(),
+        }]
+      : [],
+    cabinet: medList.map((m, idx) => ({ id: `cab-${idx}-${Date.now()}`, profileId: "fam-self", name: m, salt: m, release: "IR" })),
+    savingsHistory: [{ month: "Nov", savedInr: 0 }],
+    createdAt: new Date().toISOString(),
+  };
+
+  users.set(id, patientUser);
+  vaults.set(id, {
+    patientId: id,
+    qrToken,
+    emergencyCiphertext: encryptAesGcm(
+      {
+        patientName: name,
+        age: patientUser.age,
+        bloodGroup,
+        criticalAllergies: patientUser.allergies,
+        chronicConditions: [pastTreatment || "General"],
+        activeDdiMeds: medList,
+        emergencyContact: phone || "PHC",
+      },
+      keyHex
+    ),
+    fullHistoryCiphertext: encryptAesGcm({ notes: "AES-256-GCM Sealed Patient Vault" }, keyHex),
+    demoEphemeralKeyHex: keyHex,
+    updatedAt: new Date().toISOString(),
+  });
+
+  villagePatients.unshift({
+    id: `VP-${Math.floor(100 + Math.random() * 900)}`,
+    patientId: id,
+    name,
+    age: patientUser.age,
+    village,
+    bp: "120/80",
+    rbs: 110,
+    triage: "GREEN",
+    faceEnrolled,
+    qrToken,
+    registeredBy: req.user.sub,
+    synced: true,
+    createdAt: new Date().toISOString(),
+  });
+
+  saveStore();
+  UserModel.updateOne({ id: patientUser.id }, { $set: patientUser }, { upsert: true }).catch(() => {});
+  res.status(201).json({ patient: sanitizeUser(patientUser), villagePatients });
 });
 
 app.post("/api/v1/sync/deltas", requireAuth, requireRole("ASHA", "DOCTOR", "PATIENT"), (req, res) => {

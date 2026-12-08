@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from "react";
-import { AlertTriangle, Clock, FilePlus2, Lock, ShieldCheck } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import { AlertTriangle, Camera, Clock, FilePlus2, Lock, QrCode, ShieldCheck } from "lucide-react";
 import { ML_API, gwFetch } from "../utils/api";
 
 export default function DoctorPortal({ user }) {
@@ -14,6 +14,9 @@ export default function DoctorPortal({ user }) {
   const [lookupUid, setLookupUid] = useState("PAT-ABHA-1001");
   const [patientHistory, setPatientHistory] = useState(null);
   const [lookupError, setLookupError] = useState("");
+  const [qrCamOpen, setQrCamOpen] = useState(false);
+  const qrVideoRef = useRef(null);
+  const qrStreamRef = useRef(null);
 
   // Digital Prescription Builder with Live DDI Warnings
   const [rxPatientId, setRxPatientId] = useState("PAT-ABHA-1001");
@@ -90,14 +93,46 @@ export default function DoctorPortal({ user }) {
     loadAuditAndRx();
   };
 
-  const fetchPatientHistory = async () => {
+  const fetchPatientHistory = async (uidOverride = null) => {
+    const target = (uidOverride || lookupUid).trim();
     setLookupError("");
     try {
-      const data = await gwFetch(`/api/v1/doctor/patient-history/${encodeURIComponent(lookupUid.trim())}`);
+      const data = await gwFetch(`/api/v1/doctor/patient-history/${encodeURIComponent(target)}`);
       setPatientHistory(data.patient);
     } catch (e) {
       setPatientHistory(null);
       setLookupError(e.message);
+    }
+  };
+
+  const startQrScanner = async () => {
+    setLookupError("");
+    try {
+      const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+      qrStreamRef.current = s;
+      setQrCamOpen(true);
+      setTimeout(async () => {
+        if (qrVideoRef.current) qrVideoRef.current.srcObject = s;
+        if ("BarcodeDetector" in window) {
+          const detector = new window.BarcodeDetector({ formats: ["qr_code"] });
+          const scanLoop = setInterval(async () => {
+            if (!qrVideoRef.current) { clearInterval(scanLoop); return; }
+            try {
+              const codes = await detector.detect(qrVideoRef.current);
+              if (codes.length > 0) {
+                const raw = codes[0].rawValue;
+                clearInterval(scanLoop);
+                qrStreamRef.current?.getTracks().forEach((t) => t.stop());
+                setQrCamOpen(false);
+                setLookupUid(raw);
+                fetchPatientHistory(raw);
+              }
+            } catch {}
+          }, 500);
+        }
+      }, 150);
+    } catch {
+      setLookupError("Camera unavailable. Please enter Patient UID or QR token manually.");
     }
   };
 
@@ -162,10 +197,22 @@ export default function DoctorPortal({ user }) {
 
       {subTab === "history" && (
         <div className="glass-card rounded-2xl p-6 space-y-4">
-          <h2 className="text-base font-bold text-slate-800">Patient Past Treatment & Health Issues (via Shared UID / QR)</h2>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-base font-bold text-slate-800">Patient Past Treatment, Lab Reports &amp; Cross-Hospital History (QR / UID)</h2>
+            <button onClick={startQrScanner} className="inline-flex items-center gap-1.5 rounded-xl bg-[#122b41] px-4 py-2 text-xs font-bold text-white">
+              <QrCode className="h-4 w-4" /> Scan Patient QR (Camera)
+            </button>
+          </div>
+          {qrCamOpen && (
+            <div className="rounded-2xl bg-slate-950 p-4 text-center space-y-2">
+              <video ref={qrVideoRef} autoPlay playsInline className="mx-auto max-h-56 rounded-xl" />
+              <div className="text-xs text-teal-300">Point camera at Patient&apos;s Break-Glass / Treatment QR code...</div>
+              <button onClick={() => { qrStreamRef.current?.getTracks().forEach((t) => t.stop()); setQrCamOpen(false); }} className="rounded-lg bg-slate-700 px-3 py-1 text-xs text-white">Close Camera</button>
+            </div>
+          )}
           <div className="flex gap-3">
             <input value={lookupUid} onChange={(e) => setLookupUid(e.target.value)} placeholder="Enter Patient UID (e.g. PAT-ABHA-1001) or QR Token" className="flex-1 rounded-xl border border-slate-200 px-3 py-2 text-sm" />
-            <button onClick={fetchPatientHistory} className="rounded-xl bg-[#1d868b] px-5 py-2 text-xs font-bold text-white">
+            <button onClick={() => fetchPatientHistory(null)} className="rounded-xl bg-[#1d868b] px-5 py-2 text-xs font-bold text-white">
               Fetch Past Treatment
             </button>
           </div>
@@ -173,20 +220,34 @@ export default function DoctorPortal({ user }) {
           {patientHistory && (
             <div className="space-y-4">
               <div className="rounded-xl bg-teal-50 p-4 text-xs space-y-1">
-                <div className="text-sm font-bold text-[#122b41]">{patientHistory.name} ({patientHistory.age}y) • Blood: {patientHistory.bloodGroup}</div>
+                <div className="text-sm font-bold text-[#122b41]">{patientHistory.name} ({patientHistory.age}y) • Blood: {patientHistory.bloodGroup} • UID: {patientHistory.id}</div>
                 <div className="text-rose-700 font-semibold">Allergies: {(patientHistory.allergies || []).join(", ") || "None"}</div>
                 <div className="text-slate-700">Active Cabinet Meds: {(patientHistory.cabinet || []).map((c) => c.name).join(", ") || "None"}</div>
               </div>
               <div className="space-y-2">
-                <h3 className="text-xs font-bold uppercase text-slate-500">Uploaded Prescriptions & Lab Reports ({(patientHistory.medicalRecords || []).length})</h3>
+                <h3 className="text-xs font-bold uppercase text-slate-500">Uploaded Prescriptions &amp; Lab Reports ({(patientHistory.medicalRecords || []).length})</h3>
                 {(patientHistory.medicalRecords || []).map((rec) => (
                   <div key={rec.id} className="rounded-xl border border-slate-200 bg-white p-3 text-xs space-y-1">
-                    <div className="font-bold text-[#122b41]">{rec.title}</div>
+                    <div className="flex justify-between font-bold text-[#122b41]">
+                      <span>{rec.title}</span>
+                      <span className="text-[10px] text-slate-400">{rec.hospital || "Patient Upload"}</span>
+                    </div>
                     <p className="text-slate-600">{rec.doctorSummary}</p>
                     <div className="font-mono text-[11px] text-slate-500">{rec.rawText}</div>
                   </div>
                 ))}
               </div>
+              {(patientHistory.doctorPrescriptions || []).length > 0 && (
+                <div className="space-y-2">
+                  <h3 className="text-xs font-bold uppercase text-slate-500">Past Treatments by Any Doctor / Hospital</h3>
+                  {patientHistory.doctorPrescriptions.map((rx) => (
+                    <div key={rx.id} className="rounded-xl border border-teal-100 bg-teal-50/40 p-3 text-xs">
+                      <div className="font-bold text-[#1d868b]">{rx.doctorName} • {rx.hospital}</div>
+                      <div className="text-slate-700 mt-1">{rx.items.map((i) => `${i.drug} (${i.dosage})`).join(", ")}</div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           )}
         </div>
