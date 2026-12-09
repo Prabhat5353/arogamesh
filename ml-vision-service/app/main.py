@@ -85,6 +85,36 @@ async def scan_medicine(
             raise HTTPException(status_code=400, detail=str(exc))
 
     if not raw_text and not brand_hint:
+        if file is not None:
+            return {
+                "extracted": {
+                    "raw_text": "",
+                    "ner_entities": [],
+                    "salts": [],
+                    "canonical_composition": "",
+                    "brand_candidates": [],
+                    "has_pharma_cues": False,
+                    "release_type": "IR",
+                    "dosage_form": "Tablet",
+                    "mrp_inr": None,
+                    "pack_size": None,
+                },
+                "ocr_lines": [],
+                "clinical_match": {
+                    "matched": False,
+                    "reason": "No medicine text or prescription detected in this image. Please upload a clear photo of a medicine strip or prescription.",
+                    "alternatives": [],
+                    "online_price_comparison": [],
+                    "nti_warning": None,
+                },
+                "online_fallback_info": None,
+                "ddi_alerts": [],
+                "nearby_jan_aushadhi_stores": [],
+                "voice_transcript": None,
+                "tts_audio_hi": None,
+                "tts_audio_en": None,
+                "tts_audio_selected": None,
+            }
         raise HTTPException(status_code=400, detail="Provide either an image file, ocr_text, or brand_hint.")
 
     extracted = extract_pharma_entities(raw_text or brand_hint or "", ocr_lines=ocr_lines)
@@ -95,6 +125,7 @@ async def scan_medicine(
         release_type=extracted["release_type"],
         scanned_mrp=extracted["mrp_inr"],
         scanned_pack=extracted["pack_size"],
+        has_pharma_cues=extracted.get("has_pharma_cues", False),
     )
 
     try:
@@ -137,9 +168,9 @@ async def scan_medicine(
             elif lang == "en":
                 tts_en = tts_selected
 
-    # Online Mode Fallback if local 257k DB did not match
+    # Online Mode Fallback if local 257k DB did not match (only when user typed a brand or OCR found pharma cues)
     online_fallback_info = None
-    if not match_res.get("matched"):
+    if not match_res.get("matched") and (brand_hint or extracted.get("has_pharma_cues")):
         query_term = brand_hint or (extracted["brand_candidates"][0] if extracted.get("brand_candidates") else raw_text)
         online_fallback_info = await fetch_online_medicine_info(query_term)
 

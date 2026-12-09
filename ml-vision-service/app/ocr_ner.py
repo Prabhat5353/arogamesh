@@ -31,6 +31,15 @@ STOPWORDS = {
     "warning", "caution", "dosage", "directed", "physician", "india", "ltd", "pvt",
     "pharma", "pharmaceuticals", "laboratories", "labs", "healthcare", "rx", "for",
     "use", "only", "sold", "retail", "without", "prescription", "registered", "medical",
+    "the", "and", "with", "this", "that", "from", "your", "have", "has", "are", "was",
+    "not", "but", "you", "can", "one", "two", "new", "now", "old", "day", "pro", "max",
+    "air", "mini", "plus", "usb", "hdmi", "wifi", "made", "china", "open", "close",
+    "home", "page", "menu", "file", "edit", "view", "help", "code", "data", "test",
+    "app", "web", "com", "org", "net", "www", "http", "https", "free", "best", "good",
+    "high", "low", "top", "box", "pack", "size", "item", "name", "date", "time", "year",
+    "logo", "brand", "type", "mode", "auto", "info", "note", "read", "more", "back",
+    "next", "save", "send", "load", "copy", "scan", "photo", "image", "camera", "screen",
+    "phone", "laptop", "dell", "apple", "samsung", "sony", "lenovo", "asus", "nike",
 }
 
 
@@ -192,6 +201,15 @@ def extract_pharma_entities(raw_text: str, ocr_lines: list[str] | None = None) -
     pack_size = int(pack_match.group(1)) if pack_match else None
 
     brand_candidates = extract_brand_candidates(ocr_lines or [], raw_text)
+    pharma_cue = bool(
+        salts_found
+        or re.search(r"\b\d+(?:\.\d+)?\s*(?:mg|mcg|g|ml|iu)\b", raw_text, re.IGNORECASE)
+        or re.search(
+            r"\b(?:tablets?|tabs?|capsules?|caps?|syrup|injection|drops|ointment|gel|cream|mrp|batch|exp|mfg|composition|ip|bp|usp|rx|pharma|strip)\b",
+            raw_text,
+            re.IGNORECASE,
+        )
+    )
 
     return {
         "raw_text": raw_text,
@@ -199,6 +217,7 @@ def extract_pharma_entities(raw_text: str, ocr_lines: list[str] | None = None) -
         "salts": salts_found,
         "canonical_composition": " + ".join(salts_found),
         "brand_candidates": brand_candidates,
+        "has_pharma_cues": pharma_cue,
         "release_type": release_type,
         "dosage_form": dosage_form,
         "mrp_inr": mrp,

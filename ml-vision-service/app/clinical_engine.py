@@ -98,6 +98,7 @@ def lookup_medicine_and_generics(
     release_type: str = "IR",
     scanned_mrp: float | None = None,
     scanned_pack: int | None = None,
+    has_pharma_cues: bool = True,
 ) -> dict[str, Any]:
     """4-Tier match against 257k+ medicines.db with strict release-type lock + online price comparison."""
     conn = get_db()
@@ -106,27 +107,56 @@ def lookup_medicine_and_generics(
     matched_brand = None
     salt_row = None
 
-    # Tier 1: Explicit brand_query or OCR brand candidates
-    candidates_to_try = []
-    if brand_query and len(brand_query.strip()) <= 40:
-        candidates_to_try.append(brand_query.strip())
+    # Tier 1: Explicit brand_query (user-typed) vs OCR brand candidates
+    explicit_query = brand_query.strip() if brand_query and len(brand_query.strip()) <= 40 else None
+    candidates_to_try = [explicit_query] if explicit_query else []
     if brand_candidates:
         candidates_to_try.extend(brand_candidates)
 
     for cand in candidates_to_try:
-        if len(cand) < 3:
+        is_explicit = explicit_query is not None and cand == explicit_query
+        if not is_explicit:
+            # OCR candidates need stricter length & boundary matching to avoid random object matches
+            min_len = 4 if has_pharma_cues else 5
+            if len(cand) < min_len:
+                continue
+        elif len(cand) < 3:
             continue
-        cur.execute(
-            "SELECT * FROM medicines WHERE LOWER(brand_name) LIKE ? ORDER BY is_jan_aushadhi ASC, unit_price_inr ASC LIMIT 1",
-            (f"{cand.lower()}%",),
-        )
-        matched_brand = cur.fetchone()
-        if not matched_brand:
+
+        cand_l = cand.lower()
+        if is_explicit:
             cur.execute(
-                "SELECT * FROM medicines WHERE LOWER(brand_name) LIKE ? ORDER BY unit_price_inr ASC LIMIT 1",
-                (f"%{cand.lower()}%",),
+                "SELECT * FROM medicines WHERE LOWER(brand_name) LIKE ? ORDER BY is_jan_aushadhi ASC, unit_price_inr ASC LIMIT 1",
+                (f"{cand_l}%",),
             )
             matched_brand = cur.fetchone()
+            if not matched_brand:
+                cur.execute(
+                    "SELECT * FROM medicines WHERE LOWER(brand_name) LIKE ? ORDER BY unit_price_inr ASC LIMIT 1",
+                    (f"%{cand_l}%",),
+                )
+                matched_brand = cur.fetchone()
+        elif has_pharma_cues:
+            # Prefix / word-boundary match when pharma cues exist (never arbitrary %cand%)
+            cur.execute(
+                "SELECT * FROM medicines WHERE LOWER(brand_name) = ? OR LOWER(brand_name) LIKE ? OR LOWER(brand_name) LIKE ? ORDER BY is_jan_aushadhi ASC, unit_price_inr ASC LIMIT 1",
+                (cand_l, f"{cand_l} %", f"{cand_l}-%"),
+            )
+            matched_brand = cur.fetchone()
+            if not matched_brand and len(cand_l) >= 5:
+                cur.execute(
+                    "SELECT * FROM medicines WHERE LOWER(brand_name) LIKE ? ORDER BY is_jan_aushadhi ASC, unit_price_inr ASC LIMIT 1",
+                    (f"{cand_l}%",),
+                )
+                matched_brand = cur.fetchone()
+        else:
+            # No pharma cues in OCR: require exact brand or exact first-word match of >=5 chars
+            cur.execute(
+                "SELECT * FROM medicines WHERE LOWER(brand_name) = ? OR LOWER(brand_name) LIKE ? ORDER BY is_jan_aushadhi ASC, unit_price_inr ASC LIMIT 1",
+                (cand_l, f"{cand_l} %"),
+            )
+            matched_brand = cur.fetchone()
+
         if matched_brand:
             cur.execute("SELECT * FROM salts WHERE salt_hash = ?", (matched_brand["salt_hash"],))
             salt_row = cur.fetchone()
