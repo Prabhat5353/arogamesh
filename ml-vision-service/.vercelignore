@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+*.pyc
+models/ner_model_best*
+models/*.zip
+models/raw_datasets/
+tests/

@@ -10,15 +10,24 @@ from typing import Any
 
 import cv2
 import numpy as np
-import spacy
-from rapidocr_onnxruntime import RapidOCR
+try:
+    import spacy
+except ImportError:
+    spacy = None  # Optional: 12,829-salt SQLite index + regex handles clinical NER without spaCy
+
+try:
+    from rapidocr import RapidOCR
+    _RAPIDOCR_V3 = True
+except ImportError:
+    from rapidocr_onnxruntime import RapidOCR
+    _RAPIDOCR_V3 = False
 
 MODELS_DIR = Path(__file__).resolve().parent.parent / "models"
 NER_PATH = MODELS_DIR / "ner_model_best"
 DB_PATH = MODELS_DIR / "medicines.db"
 
 _ocr_engine: RapidOCR | None = None
-_nlp_ner: spacy.language.Language | None = None
+_nlp_ner: Any = None
 _ner_mtime: float = 0.0
 _salt_vocab: list[str] | None = None
 _db_mtime: float = 0.0
@@ -53,6 +62,9 @@ def get_ocr_engine() -> RapidOCR:
 def reload_ner_model() -> str:
     global _nlp_ner, _ner_mtime, _salt_vocab
     _salt_vocab = None  # force salt vocab reload too
+    if spacy is None:
+        _nlp_ner = None
+        return "spaCy not installed; using 12,829-salt SQLite index + regex NER"
     if NER_PATH.exists():
         _nlp_ner = spacy.load(NER_PATH)
         _ner_mtime = NER_PATH.stat().st_mtime
@@ -61,8 +73,10 @@ def reload_ner_model() -> str:
     return "Initialized blank spaCy model"
 
 
-def get_ner_model() -> spacy.language.Language:
+def get_ner_model() -> Any:
     global _nlp_ner, _ner_mtime
+    if spacy is None:
+        return None
     if NER_PATH.exists():
         cur_mtime = NER_PATH.stat().st_mtime
         if _nlp_ner is None or cur_mtime != _ner_mtime:
@@ -102,7 +116,13 @@ def get_salt_vocabulary() -> list[str]:
 
 
 def _ocr_single(engine: RapidOCR, img: np.ndarray) -> list[str]:
-    result, _ = engine(img)
+    out = engine(img)
+    if _RAPIDOCR_V3:
+        txts = getattr(out, "txts", None)
+        if not txts:
+            return []
+        return [str(t).strip() for t in txts if str(t).strip()]
+    result, _ = out
     if not result:
         return []
     return [str(item[1]).strip() for item in result if len(item) >= 2 and str(item[1]).strip()]
@@ -155,8 +175,7 @@ def extract_brand_candidates(ocr_lines: list[str], raw_text: str) -> list[str]:
 def extract_pharma_entities(raw_text: str, ocr_lines: list[str] | None = None) -> dict[str, Any]:
     """Combine custom spaCy NER, dynamic 12,829-salt index, and regex normalization."""
     nlp = get_ner_model()
-    doc = nlp(raw_text)
-    ner_entities = [{"text": ent.text, "label": ent.label_} for ent in doc.ents]
+    ner_entities = [{"text": ent.text, "label": ent.label_} for ent in nlp(raw_text).ents] if nlp is not None else []
 
     normalized = raw_text.lower().replace("rng", "mg").replace("1p", "ip")
     salts_found: list[str] = []
