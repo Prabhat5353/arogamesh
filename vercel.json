@@ -1,0 +1,45 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "services": {
+    "api-gateway": {
+      "root": "api-gateway",
+      "framework": "express",
+      "entrypoint": "src/server.js",
+      "bindings": [
+        {
+          "type": "service",
+          "service": "ml-vision-service",
+          "format": "url",
+          "env": "ML_SERVICE_URL"
+        }
+      ]
+    },
+    "ml-vision-service": {
+      "root": "ml-vision-service",
+      "framework": "fastapi",
+      "entrypoint": "app/main.py"
+    },
+    "web-client": {
+      "root": "web-client",
+      "framework": "vite"
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/api/v1/(scan-medicine|scan-prescription|scan-bill|ddi-check|nearby-stores|medicines/.*|assistant/.*|tts|models/.*)",
+      "destination": { "service": "ml-vision-service" }
+    },
+    {
+      "source": "/api/(.*)",
+      "destination": { "service": "api-gateway" }
+    },
+    {
+      "source": "/health",
+      "destination": { "service": "api-gateway" }
+    },
+    {
+      "source": "/(.*)",
+      "destination": { "service": "web-client" }
+    }
+  ]
+}

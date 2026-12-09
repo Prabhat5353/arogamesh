@@ -48,7 +48,10 @@ const auditLedger = [];
 const broadcasts = [];
 const sseClients = new Set();
 let globalVectorClock = { server: 1 };
-const ML_SERVICE_URL = process.env.ML_SERVICE_URL || "http://127.0.0.1:8000";
+function mlUrl(path) {
+  const base = process.env.ML_SERVICE_URL || "http://127.0.0.1:8000";
+  return new URL(path, base).toString();
+}
 
 function sanitizeUser(u) {
   const { passwordHash, pinHash, signingPrivateKey, ...safe } = u;
@@ -389,7 +392,7 @@ app.post("/api/v1/auth/face-enroll", requireAuth, async (req, res) => {
 
   if (!finalEmbedding && imageBase64) {
     try {
-      const mlRes = await fetch(`${ML_SERVICE_URL}/api/v1/face/extract`, {
+      const mlRes = await fetch(mlUrl("/api/v1/face/extract"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ image_base64: imageBase64 }),
@@ -424,7 +427,7 @@ app.post("/api/v1/auth/face-login", async (req, res) => {
   }
 
   try {
-    const mlRes = await fetch(`${ML_SERVICE_URL}/api/v1/face/verify`, {
+    const mlRes = await fetch(mlUrl("/api/v1/face/verify"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -785,7 +788,7 @@ app.post("/api/v1/asha/register-patient", requireAuth, requireRole("ASHA"), asyn
   let faceEnrolled = false;
   if (imageBase64) {
     try {
-      const mlRes = await fetch(`${ML_SERVICE_URL}/api/v1/face/extract`, {
+      const mlRes = await fetch(mlUrl("/api/v1/face/extract"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ image_base64: imageBase64 }),
@@ -988,6 +991,10 @@ connectMongo().then(async (connected) => {
     }
   }
 });
-app.listen(PORT, () => {
-  console.log(`[Medicap API Gateway] RBAC + Atlas + FaceAuth + Broadcasts listening on http://localhost:${PORT}`);
-});
+if (!process.env.VERCEL) {
+  app.listen(PORT, () => {
+    console.log(`[Medicap API Gateway] RBAC + Atlas + FaceAuth + Broadcasts listening on http://localhost:${PORT}`);
+  });
+}
+
+export default app;

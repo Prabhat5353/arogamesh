@@ -1,5 +1,6 @@
-export const ML_API = import.meta.env.VITE_ML_API || "http://localhost:8000";
-export const GW_API = import.meta.env.VITE_GW_API || "http://localhost:4000";
+const isStandaloneVite = typeof window !== "undefined" && window.location.port === "5173";
+export const ML_API = import.meta.env.VITE_ML_API || (isStandaloneVite ? "http://localhost:8000" : "");
+export const GW_API = import.meta.env.VITE_GW_API || (isStandaloneVite ? "http://localhost:4000" : "");
 
 export function getAuthSession() {
   try {
