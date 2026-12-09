@@ -30,9 +30,13 @@ import {
 import { applyCrdtDeltas, mergeVectorClocks } from "./crdtSync.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const DATA_DIR = path.join(__dirname, "..", "data");
+const DATA_DIR = process.env.VERCEL
+  ? "/tmp/medicap-data"
+  : path.join(__dirname, "..", "data");
 const STORE_PATH = path.join(DATA_DIR, "store.json");
-fs.mkdirSync(DATA_DIR, { recursive: true });
+try {
+  fs.mkdirSync(DATA_DIR, { recursive: true });
+} catch {}
 
 const app = express();
 app.use(cors());

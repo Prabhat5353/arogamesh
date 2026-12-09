@@ -26,7 +26,13 @@ export async function gwFetch(path, options = {}) {
     headers.Authorization = `Bearer ${session.accessToken}`;
   }
   const res = await fetch(`${GW_API}${path}`, { ...options, headers });
-  const data = await res.json();
+  const rawText = await res.text();
+  let data = {};
+  try {
+    data = rawText ? JSON.parse(rawText) : {};
+  } catch {
+    throw new Error(rawText || `Request failed (${res.status})`);
+  }
   if (!res.ok) {
     throw new Error(data.error || `Request failed (${res.status})`);
   }
